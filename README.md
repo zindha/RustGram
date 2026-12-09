@@ -8,7 +8,7 @@ A Windows desktop starter built with Tauri 2, Rust, React, TypeScript, and Vite.
 - A current stable Rust MSVC toolchain, Visual Studio Build Tools with **Desktop development with C++**, and a Windows SDK.
 - Node.js 22.12+ or a current supported LTS release, with npm.
 - FFmpeg and ffprobe on `PATH`, with H.264, AAC, Opus, JPEG, and WebM support, for media inspection, compression, and recorded voice/round-video conversion. Restart the desktop app after installing them. They are not bundled into the installer.
-- Windows x64 calls use `ntgcalls 4.0.0-beta07` (LGPL-3.0-only). Its prebuilt static libraries are downloaded from the ntgcalls GitHub release on the first native build, so that build needs network access. See `THIRD_PARTY_NOTICES.md`.
+- Windows x64 calls use `ntgcalls 4.0.0-beta07` (LGPL-3.0-only). Run `npm run setup:ntgcalls` once to download its shared Windows libraries; the native build uses that DLL so its bundled crypto does not collide with SQLCipher's OpenSSL. See `THIRD_PARTY_NOTICES.md`.
 - Your own Telegram application API ID/hash and an existing Telegram user account.
 
 ## Run
@@ -17,6 +17,7 @@ Install JavaScript dependencies:
 
 ```powershell
 npm install
+npm run setup:ntgcalls
 ```
 
 Set these variables in the PowerShell session that launches the app. Replace the example values with your own credentials locally; do not commit them:

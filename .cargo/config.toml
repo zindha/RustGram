@@ -1,0 +1,3 @@
+[env]
+NTGCALLS_DYLIB = "1"
+NTGCALLS_LIB_DIR = { value = ".ntgcalls/shared/lib", relative = true }

@@ -169,6 +169,17 @@ fn main() {
         "remove_chat_from_category",
         "get_chats_for_category",
     ]);
+    #[cfg(target_os = "windows")]
+    if let Ok(lib_dir) = std::env::var("NTGCALLS_LIB_DIR") {
+        let dll = std::path::Path::new(&lib_dir).join("ntgcalls.dll");
+        if dll.is_file() {
+            if let Ok(out_dir) = std::env::var("OUT_DIR") {
+                if let Some(profile_dir) = std::path::Path::new(&out_dir).ancestors().nth(3) {
+                    let _ = std::fs::copy(&dll, profile_dir.join("ntgcalls.dll"));
+                }
+            }
+        }
+    }
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("Failed to build RustGram desktop resources");
 }
