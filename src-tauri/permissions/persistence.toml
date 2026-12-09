@@ -1,0 +1,16 @@
+[[set]]
+identifier = "local-persistence"
+description = "Read and update local privacy settings, custom categories, and chat assignments."
+permissions = [
+  "allow-get-local-data-settings",
+  "allow-set-local-data-retention",
+  "allow-clear-cached-history",
+  "allow-get-privacy-setting",
+  "allow-set-privacy-setting",
+  "allow-create-category",
+  "allow-list-categories",
+  "allow-delete-category",
+  "allow-assign-chat-to-category",
+  "allow-remove-chat-from-category",
+  "allow-get-chats-for-category",
+]

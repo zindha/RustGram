@@ -1,0 +1,20 @@
+.call-overlay { position: fixed; z-index: 60; inset-block-start: 14px; inset-inline-end: 14px; width: min(340px, calc(100vw - 28px)); }
+.call-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--foreground); background: var(--surface); box-shadow: 0 14px 38px rgb(20 38 60 / 24%); }
+.call-header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.call-header h2 { font-size: 17px; }
+.call-phase { color: var(--muted); font-size: 12px; }
+.call-peer { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.call-started { color: var(--muted); font-size: 11px; }
+.call-error { padding: 8px 10px; border: 1px solid var(--error-fg); border-radius: 5px; color: var(--error-fg); background: var(--error-bg); font-size: 12px; overflow-wrap: anywhere; }
+.call-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.call-actions button { min-height: 38px; padding: 8px 13px; font-size: 12px; }
+.call-accept { color: #ffffff; background: #1f7a4d; border: 1px solid #1f7a4d; }
+.call-accept:hover:not(:disabled) { background: #17613c; }
+.call-decline { color: #ffffff; background: #a32c34; border: 1px solid #a32c34; }
+.call-decline:hover:not(:disabled) { background: #862229; }
+.message-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.message-heading-main { min-width: 0; }
+.message-heading-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.message-heading-actions button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+.call-header-error { flex-basis: 100%; padding: 7px 9px; border: 1px solid var(--error-fg); border-radius: 5px; color: var(--error-fg); background: var(--error-bg); font-size: 12px; }
+@media (max-width: 560px) { .call-overlay { inset-inline: 8px; inset-block-start: 8px; width: auto; } .call-actions button { flex: 1 1 auto; } }

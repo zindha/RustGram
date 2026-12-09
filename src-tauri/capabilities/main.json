@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Only the local main window may use Telegram and local persistence commands.",
+  "local": true,
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "permissions": [
+    "telegram-client",
+    "local-persistence",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-scale-factor",
+    "core:window:allow-is-minimized",
+    "dialog:allow-open",
+    "dialog:allow-save"
+  ]
+}
