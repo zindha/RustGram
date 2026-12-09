@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 /src-tauri/target/
+/src-tauri/ntgcalls.dll
 /.ntgcalls/
 /docs/superpowers/
 /src-tauri/gen/
