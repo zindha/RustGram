@@ -152,6 +152,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let state = Arc::new(TelegramState::new(Ok(data_dir), pool));
     let (sender, _) = tokio::sync::broadcast::channel(256);
     let host = native_host::AppHandle::new(sender);
+    let mut live_events = host.subscribe();
     let active: SharedActiveChat = Arc::new(Mutex::new(ActiveChat::default()));
 
     let ui = AppWindow::new()?;
@@ -379,6 +380,55 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         });
+    });
+
+    let live_ui = ui.as_weak();
+    let live_state = state.clone();
+    let live_active = active.clone();
+    runtime.handle().spawn(async move {
+        loop {
+            match live_events.recv().await {
+                Ok(event) if event.name == "telegram://conversation" => {}
+                Ok(_) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            while live_events.try_recv().is_ok() {}
+
+            let (Some(account), selected_chat) = ({
+                let active = match live_active.lock() {
+                    Ok(active) => active,
+                    Err(_) => break,
+                };
+                (active.account.clone(), active.chat.clone())
+            }) else {
+                continue;
+            };
+            let chats = match live_state.get_chats(&account).await {
+                Ok(chats) => chats,
+                Err(_) => continue,
+            };
+            let messages = if let Some(chat) = selected_chat {
+                live_state
+                    .get_messages(&account, &chat, None)
+                    .await
+                    .ok()
+                    .map(|page| message_rows(page.messages))
+            } else {
+                None
+            };
+            let rows = chat_rows(chats);
+            let ui = live_ui.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_chats(ModelRc::new(VecModel::from(rows)));
+                    if let Some(messages) = messages {
+                        ui.set_messages(ModelRc::new(VecModel::from(messages)));
+                    }
+                }
+            });
+        }
     });
 
     let _database = database;
