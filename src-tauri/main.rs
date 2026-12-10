@@ -513,7 +513,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .upgrade()
             .map(|ui| (ui.get_compose_mode(), ui.get_selected_message()))
             .unwrap_or((0, -1));
-        let (account, chat, client_id, attachment) = {
+        let (account, chat, client_id, mut attachment) = {
             let mut active = match send_active.lock() {
                 Ok(active) => active,
                 Err(_) => return,
@@ -534,6 +534,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 attachment,
             )
         };
+        if mode == 2 {
+            attachment = None;
+        }
         if text.is_empty() && attachment.is_none() {
             return;
         }
@@ -677,8 +680,12 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let ui_weak = ui.as_weak();
+    let edit_active = active.clone();
     ui.on_edit_message(move || {
         if let Some(ui) = ui_weak.upgrade() {
+            if let Ok(mut active) = edit_active.lock() {
+                active.attachment = None;
+            }
             let text = ui.get_selected_message_text();
             ui.set_draft(text);
             ui.set_compose_mode(2);
