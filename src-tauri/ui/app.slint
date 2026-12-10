@@ -1,24 +1,272 @@
-import { Button, LineEdit, ListView, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+global Theme {
+    out property <color> ink: #0B1220;
+    out property <color> body: #334155;
+    out property <color> muted: #64748B;
+    out property <color> faint: #94A3B8;
+    out property <color> line: #E2E8F0;
+    out property <color> canvas: #F1F5F9;
+    out property <color> surface: #FFFFFF;
+    out property <color> sidebar: #F8FAFC;
+    out property <color> accent: #2563EB;
+    out property <color> accent-strong: #1D4ED8;
+    out property <color> accent-soft: #E8EEFC;
+    out property <color> danger: #B42318;
+    out property <string> font: "Segoe UI Variable Text";
+}
 
 export struct ChatRow {
     index: int,
     id: string,
     title: string,
     preview: string,
+    time: string,
+    initials: string,
+    tint: color,
     unread: int,
 }
 
 export struct MessageRow {
     id: int,
+    span: int,
     text: string,
     meta: string,
     outgoing: bool,
 }
 
+component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <color> tint: Theme.accent;
+    in property <length> size: 44px;
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: tint;
+
+    Text {
+        text: root.initials;
+        color: #FFFFFF;
+        font-family: Theme.font;
+        font-size: root.size * 0.34;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: Theme.muted;
+    in property <length> control-size: 36px;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    width: control-size;
+    height: control-size;
+    border-radius: 10px;
+    background: touch.has-hover ? #E9EEF5 : (root.active ? #E9EEF5 : transparent);
+
+    Image {
+        width: 19px;
+        height: 19px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: root.tint;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 46px;
+    border-radius: 12px;
+    background: !root.enabled ? #E2E8F0 : (touch.has-hover ? Theme.accent-strong : Theme.accent);
+
+    Text {
+        text: root.label;
+        color: root.enabled ? #FFFFFF : #64748B;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component QuietButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 40px;
+    border-radius: 10px;
+    background: touch.has-hover ? #F1F5F9 : transparent;
+
+    Text {
+        text: root.label;
+        color: root.enabled ? Theme.body : Theme.faint;
+        font-family: Theme.font;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> password: false;
+    in property <bool> flat: false;
+    in property <length> field-height: 46px;
+    out property <bool> has-focus: input.has-focus;
+
+    callback edited(string);
+    callback accepted(string);
+
+    min-height: field-height;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    background: root.flat ? transparent : #FFFFFF;
+    border-width: root.flat ? 0px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+
+    input := TextInput {
+        x: root.flat ? 0px : 14px;
+        width: parent.width - (root.flat ? 0px : 28px);
+        height: 100%;
+        text <=> root.text;
+        single-line: true;
+        font-family: Theme.font;
+        font-size: 14px;
+        color: Theme.ink;
+        input-type: root.password ? InputType.password : InputType.text;
+        enabled: root.enabled;
+        accessible-role: text-input;
+        edited => { root.text = input.text; root.edited(input.text); }
+        accepted => { root.text = input.text; root.accepted(input.text); }
+    }
+
+    Text {
+        visible: root.text == "";
+        x: root.flat ? 0px : 15px;
+        width: parent.width - (root.flat ? 0px : 30px);
+        height: 100%;
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: Theme.font;
+        font-size: 14px;
+        accessible-role: none;
+    }
+}
+
+component ChatListItem inherits Rectangle {
+    in property <string> title;
+    in property <string> preview;
+    in property <string> time;
+    in property <string> initials;
+    in property <color> tint;
+    in property <int> unread;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 76px;
+    border-radius: 12px;
+    background: root.selected ? Theme.accent-soft : (touch.has-hover ? #F1F5F9 : transparent);
+
+    Avatar {
+        x: 12px;
+        y: 16px;
+        size: 44px;
+        initials: root.initials;
+        tint: root.tint;
+    }
+
+    Text {
+        x: 68px;
+        y: 15px;
+        width: parent.width - 68px - (root.unread > 0 ? 54px : 46px);
+        text: root.title;
+        color: Theme.ink;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 68px;
+        y: 37px;
+        width: parent.width - 68px - 16px;
+        text: root.preview;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12.5px;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 52px;
+        y: 16px;
+        width: 38px;
+        text: root.time;
+        color: Theme.faint;
+        font-family: Theme.font;
+        font-size: 11px;
+        horizontal-alignment: right;
+    }
+
+    if root.unread > 0 : Rectangle {
+        x: parent.width - 40px;
+        y: 36px;
+        width: 22px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.accent;
+
+        Text {
+            text: root.unread > 99 ? "99+" : root.unread;
+            color: #FFFFFF;
+            font-family: Theme.font;
+            font-size: 10.5px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "RustGram";
-    width: 980px;
-    height: 680px;
+    width: 1120px;
+    height: 820px;
+    background: Theme.canvas;
 
     in-out property <string> status: "Enter your phone number to sign in.";
     in-out property <string> error;
@@ -26,11 +274,16 @@ export component AppWindow inherits Window {
     in-out property <string> code;
     in-out property <string> password;
     in-out property <bool> busy: false;
+    in-out property <bool> need-code: false;
+    in-out property <bool> need-password: false;
     in-out property <bool> signed-in: false;
     in-out property <[ChatRow]> chats;
     in-out property <[MessageRow]> messages;
     in-out property <int> selected-chat: -1;
-    in-out property <string> chat-title: "Select a chat";
+    in-out property <string> chat-title: "Select a conversation";
+    in-out property <string> chat-kind: "";
+    in-out property <string> chat-initials: "";
+    in-out property <color> chat-tint: Theme.accent;
     in-out property <string> draft;
 
     callback submit(string, string);
@@ -39,96 +292,254 @@ export component AppWindow inherits Window {
     callback send-message(string);
     callback refresh();
 
-    if !root.signed-in : VerticalLayout {
-        padding: 24px;
-        spacing: 12px;
+    if !root.signed-in : HorizontalLayout {
+        Rectangle {
+            width: 42%;
+            min-width: 380px;
+            background: @linear-gradient(135deg, #0A1020 0%, #111D33 52%, #12304F 100%);
 
-        Text { text: "RustGram"; font-size: 28px; font-weight: 700; }
-        Text { text: root.status; wrap: word-wrap; color: #555555; }
+            VerticalLayout {
+                padding-left: 52px;
+                padding-right: 44px;
+                spacing: 0;
 
-        Text { text: "Phone number"; font-weight: 600; }
-        LineEdit {
-            text: root.phone;
-            placeholder-text: "+1234567890";
-            enabled: !root.busy;
-            edited(value) => { root.phone = value; }
-        }
-        Button {
-            text: "Send code";
-            enabled: !root.busy && root.phone != "";
-            clicked => { root.submit("phone", root.phone); }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: @linear-gradient(135deg, #3B82F6 0%, #06B6D4 100%);
+                        Text {
+                            text: "R";
+                            color: #FFFFFF;
+                            font-family: Theme.font;
+                            font-size: 20px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: "RustGram";
+                        color: #FFFFFF;
+                        font-family: Theme.font;
+                        font-size: 17px;
+                        font-weight: 600;
+                    }
+                }
+
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+                    spacing: 18px;
+                    Text {
+                        text: "Conversation,\nwithout the noise.";
+                        color: #FFFFFF;
+                        font-family: Theme.font;
+                        font-size: 38px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "A private desktop client built in Rust. Your messages, media, and keys stay on this machine.";
+                        color: #A8B6CC;
+                        font-family: Theme.font;
+                        font-size: 15px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Text {
+                    text: "End-to-end transport · SQLCipher storage · No webview";
+                    color: #6F829C;
+                    font-family: Theme.font;
+                    font-size: 11.5px;
+                }
+            }
         }
 
-        Text { text: "Verification code"; font-weight: 600; }
-        LineEdit {
-            text: root.code;
-            enabled: !root.busy;
-            edited(value) => { root.code = value; }
-        }
-        Button {
-            text: "Submit code";
-            enabled: !root.busy && root.code != "";
-            clicked => { root.submit("code", root.code); }
-        }
+        Rectangle {
+            background: #FFFFFF;
 
-        Text { text: "Two-step password"; font-weight: 600; }
-        LineEdit {
-            text: root.password;
-            input-type: InputType.password;
-            enabled: !root.busy;
-            edited(value) => { root.password = value; }
-        }
-        Button {
-            text: "Submit password";
-            enabled: !root.busy && root.password != "";
-            clicked => { root.submit("password", root.password); }
-        }
+            HorizontalLayout {
+                alignment: center;
+                cross-axis-alignment: center;
 
-        Button {
-            text: "Check saved session";
-            enabled: !root.busy;
-            clicked => { root.check-session(); }
-        }
+                VerticalLayout {
+                    width: 372px;
+                    spacing: 0;
+                    vertical-stretch: 0;
 
-        Text {
-            text: root.error;
-            color: #b42318;
-            wrap: word-wrap;
+                    Text {
+                        text: "Welcome back";
+                        color: Theme.ink;
+                        font-family: Theme.font;
+                        font-size: 28px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.status;
+                        color: Theme.muted;
+                        font-family: Theme.font;
+                        font-size: 13.5px;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 26px; }
+
+                    if !root.need-code && !root.need-password : VerticalLayout {
+                        spacing: 0;
+                        Text {
+                            text: "Phone number";
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        Rectangle { height: 7px; }
+                        TextField {
+                            placeholder: "+1 555 000 0000";
+                            text: root.phone;
+                            enabled: !root.busy;
+                            edited(value) => { root.phone = value; }
+                        }
+                        Rectangle { height: 14px; }
+                        PrimaryButton {
+                            label: root.busy ? "Working..." : "Send code";
+                            enabled: !root.busy && root.phone != "";
+                            clicked => { root.submit("phone", root.phone); }
+                        }
+                    }
+
+                    if root.need-code : VerticalLayout {
+                        spacing: 0;
+                        Text {
+                            text: "Verification";
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        Rectangle { height: 7px; }
+                        TextField {
+                            placeholder: "Telegram code";
+                            text: root.code;
+                            enabled: !root.busy;
+                            edited(value) => { root.code = value; }
+                        }
+                        Rectangle { height: 10px; }
+                        QuietButton {
+                            label: "Submit code";
+                            enabled: !root.busy && root.code != "";
+                            clicked => { root.submit("code", root.code); }
+                        }
+                    }
+
+                    if root.need-password : VerticalLayout {
+                        spacing: 0;
+                        Text {
+                            text: "Two-step password";
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        Rectangle { height: 7px; }
+                        TextField {
+                            placeholder: "Required only if enabled";
+                            text: root.password;
+                            password: true;
+                            enabled: !root.busy;
+                            edited(value) => { root.password = value; }
+                        }
+                        Rectangle { height: 10px; }
+                        QuietButton {
+                            label: "Submit password";
+                            enabled: !root.busy && root.password != "";
+                            clicked => { root.submit("password", root.password); }
+                        }
+                    }
+
+                    Rectangle { height: 22px; }
+
+                    QuietButton {
+                        label: "Restore saved session";
+                        enabled: !root.busy;
+                        clicked => { root.check-session(); }
+                    }
+
+                    if root.error != "" : Rectangle {
+                        height: error-text.preferred-height + 22px;
+                        border-radius: 10px;
+                        background: #FFF4F2;
+                        border-width: 1px;
+                        border-color: #F7D4CE;
+
+                        error-text := Text {
+                            x: 14px;
+                            y: 11px;
+                            width: parent.width - 28px;
+                            text: root.error;
+                            color: Theme.danger;
+                            font-family: Theme.font;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
         }
     }
 
     if root.signed-in : HorizontalLayout {
         Rectangle {
-            width: 300px;
-            background: #f3f4f6;
+            width: 340px;
+            background: Theme.sidebar;
+            border-width: 1px;
+            border-color: Theme.line;
 
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: 18px;
+                spacing: 0;
+
                 HorizontalLayout {
-                    Text { text: "Chats"; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                    Button { text: "Refresh"; clicked => { root.refresh(); } }
+                    height: 44px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: "Messages";
+                        color: Theme.ink;
+                        font-family: Theme.font;
+                        font-size: 23px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: @image-url("icons/refresh.svg");
+                        clicked => { root.refresh(); }
+                    }
                 }
-                ListView {
-                    for chat in root.chats : Rectangle {
-                        height: 60px;
-                        background: chat.index == root.selected-chat ? #dbeafe : transparent;
-                        border-radius: 6px;
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 2px;
-                            Text {
-                                text: chat.title;
-                                font-weight: 600;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: chat.preview;
-                                color: #555555;
-                                overflow: elide;
-                            }
-                        }
-                        TouchArea {
+
+                Text {
+                    text: "Recent conversations";
+                    color: Theme.faint;
+                    font-family: Theme.font;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        for chat in root.chats : ChatListItem {
+                            title: chat.title;
+                            preview: chat.preview;
+                            time: chat.time;
+                            initials: chat.initials;
+                            tint: chat.tint;
+                            unread: chat.unread;
+                            selected: chat.index == root.selected-chat;
                             clicked => { root.select-chat(chat.index); }
                         }
                     }
@@ -137,32 +548,131 @@ export component AppWindow inherits Window {
         }
 
         Rectangle {
-            background: #ffffff;
-            VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
-                Text { text: root.chat-title; font-size: 20px; font-weight: 700; }
+            background: Theme.canvas;
 
-                ListView {
-                    for message in root.messages : Rectangle {
-                        height: 52px;
-                        HorizontalLayout {
+            VerticalLayout {
+                spacing: 0;
+
+                Rectangle {
+                    height: 76px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 20px;
+                        spacing: 14px;
+                        cross-axis-alignment: center;
+
+                        if root.selected-chat >= 0 : Avatar {
+                            size: 42px;
+                            initials: root.chat-initials;
+                            tint: root.chat-tint;
+                        }
+
+                        VerticalLayout {
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.chat-title;
+                                color: Theme.ink;
+                                font-family: Theme.font;
+                                font-size: 15.5px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.selected-chat >= 0 ? root.chat-kind : "Choose a chat from the list";
+                                color: Theme.muted;
+                                font-family: Theme.font;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+                }
+
+                if root.selected-chat < 0 : Rectangle {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+
+                        Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            border-radius: 20px;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            Image {
+                                width: 26px;
+                                height: 26px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/compose.svg");
+                                colorize: Theme.accent;
+                            }
+                        }
+                        Text {
+                            text: "Select a conversation";
+                            color: Theme.ink;
+                            font-family: Theme.font;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Your messages are decrypted locally and never touch a browser engine.";
+                            color: Theme.muted;
+                            font-family: Theme.font;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            width: 320px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.selected-chat >= 0 : ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        spacing: 6px;
+
+                        for message in root.messages : HorizontalLayout {
                             alignment: message.outgoing ? end : start;
+
                             Rectangle {
-                                background: message.outgoing ? #dbeafe : #f3f4f6;
-                                border-radius: 8px;
-                                width: parent.width * 0.75;
-                                VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 2px;
-                                    message-text := Text {
+                                width: max(160px, min(560px, message.span * 1px));
+                                height: message-body.preferred-height + 18px;
+                                border-radius: 14px;
+                                background: message.outgoing ? Theme.accent : Theme.surface;
+                                border-width: message.outgoing ? 0px : 1px;
+                                border-color: Theme.line;
+
+                                message-body := VerticalLayout {
+                                    x: 13px;
+                                    y: 9px;
+                                    width: parent.width - 26px;
+                                    spacing: 3px;
+
+                                    Text {
                                         text: message.text;
+                                        color: message.outgoing ? #FFFFFF : Theme.ink;
+                                        font-family: Theme.font;
+                                        font-size: 14px;
                                         wrap: word-wrap;
                                     }
                                     Text {
                                         text: message.meta;
-                                        font-size: 11px;
-                                        color: #6b7280;
+                                        color: message.outgoing ? #C7D7FF : Theme.faint;
+                                        font-family: Theme.font;
+                                        font-size: 10.5px;
+                                        horizontal-alignment: message.outgoing ? right : left;
                                     }
                                 }
                             }
@@ -170,25 +680,82 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit {
-                        text: root.draft;
-                        enabled: !root.busy && root.selected-chat >= 0;
-                        edited(value) => { root.draft = value; }
-                        accepted => { root.send-message(root.draft); }
-                    }
-                    Button {
-                        text: "Send";
-                        enabled: !root.busy && root.selected-chat >= 0 && root.draft != "";
-                        clicked => { root.send-message(root.draft); }
+                Rectangle {
+                    height: 82px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 10px;
+
+                        IconButton {
+                            icon: @image-url("icons/attach.svg");
+                            enabled: root.selected-chat >= 0;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 48px;
+                            border-radius: 16px;
+                            background: #F1F5F9;
+                            border-width: 1px;
+                            border-color: composer.has-focus ? Theme.accent : #E8EDF4;
+
+                            composer := TextField {
+                                x: 16px;
+                                y: 1px;
+                                width: parent.width - 32px;
+                                flat: true;
+                                field-height: 44px;
+                                placeholder: root.selected-chat >= 0 ? "Write a message" : "Select a chat to start";
+                                text: root.draft;
+                                enabled: !root.busy && root.selected-chat >= 0;
+                                edited(value) => { root.draft = value; }
+                                accepted(value) => { root.send-message(value); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 15px;
+                            background: (root.draft != "" && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : #CBD5E1;
+
+                            Image {
+                                width: 20px;
+                                height: 20px;
+                                x: (parent.width - self.width) / 2 - 1px;
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/send.svg");
+                                colorize: #FFFFFF;
+                            }
+
+                            send-touch := TouchArea {
+                                mouse-cursor: (root.draft != "" && !root.busy) ? pointer : default;
+                                enabled: root.draft != "" && !root.busy;
+                                clicked => { root.send-message(root.draft); }
+                            }
+                        }
                     }
                 }
 
-                Text {
-                    text: root.error;
-                    color: #b42318;
-                    wrap: word-wrap;
+                if root.error != "" : Rectangle {
+                    height: 38px;
+                    background: #FFF4F2;
+                    Text {
+                        x: 24px;
+                        y: 0px;
+                        height: 100%;
+                        width: parent.width - 48px;
+                        text: root.error;
+                        color: Theme.danger;
+                        font-family: Theme.font;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
                 }
             }
         }

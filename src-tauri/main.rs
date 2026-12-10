@@ -9,6 +9,36 @@ use rustgram::telegram::{
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
+fn initials(title: &str) -> String {
+    title
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
+fn chat_time(date: i64) -> String {
+    chrono::DateTime::from_timestamp(date, 0)
+        .map(|value| value.format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn avatar_tint(index: usize) -> slint::Color {
+    const TINTS: [(u8, u8, u8); 8] = [
+        (37, 99, 235),
+        (13, 148, 136),
+        (219, 39, 119),
+        (147, 51, 234),
+        (234, 88, 12),
+        (8, 145, 178),
+        (79, 70, 229),
+        (5, 150, 105),
+    ];
+    let (red, green, blue) = TINTS[index % TINTS.len()];
+    slint::Color::from_rgb_u8(red, green, blue)
+}
+
 #[derive(Default)]
 struct ActiveChat {
     account: Option<String>,
@@ -59,12 +89,15 @@ fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<Cha
         .map(|(index, chat)| ChatRow {
             index: index as i32,
             id: chat.id.into(),
-            title: chat.title.into(),
+            title: chat.title.clone().into(),
             preview: if chat.unread_count > 0 {
-                format!("{} unread", chat.unread_count).into()
+                format!("{} new message{}", chat.unread_count, if chat.unread_count == 1 { "" } else { "s" }).into()
             } else {
                 chat.chat_type.into()
             },
+            time: chat_time(chat.last_message_date).into(),
+            initials: initials(&chat.title).into(),
+            tint: avatar_tint(index),
             unread: chat.unread_count,
         })
         .collect()
@@ -74,15 +107,20 @@ fn message_rows(messages: Vec<rustgram::telegram::cache::ConversationMessage>) -
     messages
         .into_iter()
         .rev()
-        .map(|message| MessageRow {
-            id: message.id,
-            text: if message.text.is_empty() {
-                message.document_name.unwrap_or_default().into()
+        .map(|message| {
+            let text = if message.text.is_empty() {
+                message.document_name.unwrap_or_default()
             } else {
-                message.text.into()
-            },
-            meta: message_meta(message.date).into(),
-            outgoing: message.outgoing,
+                message.text
+            };
+            let span = (text.chars().count() as f32 * 7.2 + 36.0).clamp(160.0, 560.0) as i32;
+            MessageRow {
+                id: message.id,
+                span,
+                text: text.into(),
+                meta: message_meta(message.date).into(),
+                outgoing: message.outgoing,
+            }
         })
         .collect()
 }
@@ -124,6 +162,10 @@ fn apply_login_result(ui: &AppWindow, result: Result<LoginResponse, ApiError>) -
     match result {
         Ok(response) => {
             let authenticated = matches!(&response.status, LoginStatus::Authenticated);
+            let needs_code = matches!(&response.status, LoginStatus::Code);
+            let needs_password = matches!(&response.status, LoginStatus::Password);
+            ui.set_need_code(needs_code);
+            ui.set_need_password(needs_password);
             ui.set_status(response.status.as_str().into());
             ui.set_error("".into());
             authenticated
@@ -259,12 +301,21 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             };
             let chat_id = chat.id.to_string();
-            (account, chat_id, chat.title.to_string())
+            (
+                account,
+                chat_id,
+                chat.title.to_string(),
+                chat.initials.to_string(),
+                chat.tint,
+            )
         };
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
             ui.set_selected_chat(index);
             ui.set_chat_title(account_chat.2.clone().into());
+            ui.set_chat_initials(account_chat.3.clone().into());
+            ui.set_chat_tint(account_chat.4);
+            ui.set_chat_kind("Telegram".into());
             ui.set_busy(true);
             ui.set_error("".into());
         }
