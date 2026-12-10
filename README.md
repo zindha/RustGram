@@ -42,7 +42,7 @@ Implemented in the native shell:
 
 - Encrypted local database bootstrap and Telegram session startup.
 - Phone/code/two-step login and saved-session checks.
-- Chat list, message history loading, and text message sending.
+- Chat list, message history loading, text message sending, and global message search.
 - ntgcalls dynamic loading for the call backend.
 
 Still being ported from the previous UI:

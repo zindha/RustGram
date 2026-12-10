@@ -35,6 +35,14 @@ export struct MessageRow {
     outgoing: bool,
 }
 
+export struct SearchRow {
+    index: int,
+    chat-id: string,
+    title: string,
+    text: string,
+    time: string,
+}
+
 component Avatar inherits Rectangle {
     in property <string> initials;
     in property <color> tint: Theme.accent;
@@ -262,6 +270,56 @@ component ChatListItem inherits Rectangle {
     }
 }
 
+component SearchResultItem inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> time;
+    callback clicked;
+
+    height: 64px;
+    border-radius: 10px;
+    background: touch.has-hover ? #F1F5F9 : transparent;
+
+    Text {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 58px;
+        text: root.title;
+        color: Theme.ink;
+        font-family: Theme.font;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 10px;
+        y: 31px;
+        width: parent.width - 20px;
+        text: root.text;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 52px;
+        y: 10px;
+        width: 42px;
+        text: root.time;
+        color: Theme.faint;
+        font-family: Theme.font;
+        font-size: 10.5px;
+        horizontal-alignment: right;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "RustGram";
     width: 1120px;
@@ -285,12 +343,18 @@ export component AppWindow inherits Window {
     in-out property <string> chat-initials: "";
     in-out property <color> chat-tint: Theme.accent;
     in-out property <string> draft;
+    in-out property <string> search-query;
+    in-out property <[SearchRow]> search-results;
+    in-out property <bool> search-open: false;
 
     callback submit(string, string);
     callback check-session();
     callback select-chat(int);
     callback send-message(string);
     callback refresh();
+    callback search(string);
+    callback open-result(int);
+    callback clear-search();
 
     if !root.signed-in : HorizontalLayout {
         Rectangle {
@@ -519,28 +583,83 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                Text {
-                    text: "Recent conversations";
-                    color: Theme.faint;
-                    font-family: Theme.font;
-                    font-size: 11px;
-                    font-weight: 600;
+                Rectangle { height: 12px; }
+                TextField {
+                    placeholder: "Search messages";
+                    field-height: 40px;
+                    text: root.search-query;
+                    edited(value) => {
+                        root.search-query = value;
+                        if value == "" {
+                            root.clear-search();
+                        }
+                    }
+                    accepted(value) => { root.search(value); }
+                }
+                Rectangle { height: 10px; }
+
+                if root.search-open : VerticalLayout {
+                    spacing: 0;
+                    HorizontalLayout {
+                        height: 36px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: "Search results";
+                            color: Theme.faint;
+                            font-family: Theme.font;
+                            font-size: 11px;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                        }
+                        QuietButton {
+                            width: 60px;
+                            label: "Close";
+                            clicked => { root.clear-search(); }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 2px;
+                            if root.search-results.length == 0 : Text {
+                                text: "No matching messages";
+                                color: Theme.muted;
+                                font-family: Theme.font;
+                                font-size: 12px;
+                            }
+                            for result in root.search-results : SearchResultItem {
+                                title: result.title;
+                                text: result.text;
+                                time: result.time;
+                                clicked => { root.open-result(result.index); }
+                            }
+                        }
+                    }
                 }
 
-                ScrollView {
-                    vertical-stretch: 1;
-
-                    VerticalLayout {
-                        spacing: 2px;
-                        for chat in root.chats : ChatListItem {
-                            title: chat.title;
-                            preview: chat.preview;
-                            time: chat.time;
-                            initials: chat.initials;
-                            tint: chat.tint;
-                            unread: chat.unread;
-                            selected: chat.index == root.selected-chat;
-                            clicked => { root.select-chat(chat.index); }
+                if !root.search-open : VerticalLayout {
+                    spacing: 0;
+                    Text {
+                        text: "Recent conversations";
+                        color: Theme.faint;
+                        font-family: Theme.font;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 2px;
+                            for chat in root.chats : ChatListItem {
+                                title: chat.title;
+                                preview: chat.preview;
+                                time: chat.time;
+                                initials: chat.initials;
+                                tint: chat.tint;
+                                unread: chat.unread;
+                                selected: chat.index == root.selected-chat;
+                                clicked => { root.select-chat(chat.index); }
+                            }
                         }
                     }
                 }

@@ -125,6 +125,26 @@ fn message_rows(messages: Vec<rustgram::telegram::cache::ConversationMessage>) -
         .collect()
 }
 
+fn search_rows(hits: Vec<rustgram::telegram::search::SearchHit>) -> Vec<SearchRow> {
+    hits.into_iter()
+        .enumerate()
+        .map(|(index, hit)| {
+            let text = if hit.message.text.is_empty() {
+                hit.message.document_name.unwrap_or_default()
+            } else {
+                hit.message.text
+            };
+            SearchRow {
+                index: index as i32,
+                chat_id: hit.chat_id.into(),
+                title: hit.chat_title.into(),
+                text: text.into(),
+                time: message_meta(hit.message.date).into(),
+            }
+        })
+        .collect()
+}
+
 async fn load_chats(state: &Arc<TelegramState>) -> Result<(String, Vec<ChatRow>), String> {
     let accounts = state.list_accounts().await?;
     let account = accounts
@@ -451,6 +471,82 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         });
+    });
+
+    let ui_weak = ui.as_weak();
+    let search_state = state.clone();
+    let search_host = host.clone();
+    let search_runtime = runtime.handle().clone();
+    let search_active = active.clone();
+    ui.on_search(move |query| {
+        let query = query.trim().to_string();
+        if query.is_empty() {
+            return;
+        }
+        let Some(account) = search_active
+            .lock()
+            .ok()
+            .and_then(|active| active.account.clone())
+        else {
+            return;
+        };
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_search_open(true);
+            ui.set_error("".into());
+        }
+        let state = search_state.clone();
+        let host = search_host.clone();
+        search_runtime.spawn(async move {
+            let result = state
+                .search_messages(&account, None, &query, 50, &host)
+                .await;
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    match result {
+                        Ok(hits) => {
+                            ui.set_search_results(ModelRc::new(VecModel::from(search_rows(hits))));
+                        }
+                        Err(error) => {
+                            ui.set_search_open(false);
+                            ui.set_error(error.message.into());
+                        }
+                    }
+                }
+            });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_open_result(move |index| {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let Some(result) = ui.get_search_results().row_data(index as usize) else {
+            return;
+        };
+        let target = result.chat_id.to_string();
+        let chats = ui.get_chats();
+        if let Some(position) = (0..chats.row_count()).find(|position| {
+            chats
+                .row_data(*position)
+                .is_some_and(|chat| chat.id.as_str() == target)
+        }) {
+            ui.set_search_open(false);
+            ui.set_search_query("".into());
+            ui.invoke_select_chat(position as i32);
+        } else {
+            ui.set_error("That conversation is no longer available.".into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_clear_search(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_search_open(false);
+            ui.set_search_query("".into());
+            ui.set_search_results(ModelRc::new(VecModel::from(Vec::<SearchRow>::new())));
+        }
     });
 
     let live_ui = ui.as_weak();
