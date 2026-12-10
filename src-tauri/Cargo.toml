@@ -8,6 +8,10 @@ description = "A native Telegram desktop client"
 name = "rustgram"
 path = "main.rs"
 
+[lib]
+name = "rustgram"
+path = "lib.rs"
+
 [build-dependencies]
 slint-build = "1"
 
