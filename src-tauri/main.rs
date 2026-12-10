@@ -147,13 +147,33 @@ async fn load_messages(
 }
 
 fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat) {
+    let retained = active
+        .lock()
+        .ok()
+        .and_then(|state| state.chat.clone());
+    let selected = retained
+        .as_ref()
+        .and_then(|id| chats.iter().position(|chat| chat.id.as_str() == id))
+        .map(|index| index as i32);
+    let kept = retained.filter(|_| selected.is_some());
+
+    if let Some(index) = selected {
+        ui.set_selected_chat(index);
+    } else {
+        ui.set_selected_chat(-1);
+        ui.set_chat_title("Select a conversation".into());
+        ui.set_chat_kind("".into());
+        ui.set_chat_initials("".into());
+        ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+    }
+
     ui.set_chats(ModelRc::new(VecModel::from(chats)));
     ui.set_signed_in(true);
     ui.set_busy(false);
     ui.set_error("".into());
     if let Ok(mut state) = active.lock() {
         state.account = Some(account);
-        state.chat = None;
+        state.chat = kept;
     }
 }
 
