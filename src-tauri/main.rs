@@ -183,15 +183,24 @@ fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<Cha
         .collect()
 }
 
+fn media_label(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" => "Photo",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "Video",
+        "mp3" | "m4a" | "wav" | "flac" => "Audio",
+        "ogg" | "opus" => "Voice",
+        _ => "Document",
+    }
+}
+
 fn message_rows(messages: Vec<rustgram::telegram::cache::ConversationMessage>) -> Vec<MessageRow> {
     messages
         .into_iter()
-        .rev()
         .map(|message| {
-            let text = if message.text.is_empty() {
-                message.document_name.unwrap_or_default()
-            } else {
-                message.text
+            let text = match (message.document_name.as_deref().map(media_label), message.text.is_empty()) {
+                (Some(label), true) => format!("{} · {}", label, message.document_name.unwrap_or_default()),
+                (Some(label), false) => format!("{} — {}", label, message.text),
+                (None, _) => message.text,
             };
             let span = (text.chars().count() as f32 * 7.2 + 36.0).clamp(160.0, 560.0) as i32;
             MessageRow {

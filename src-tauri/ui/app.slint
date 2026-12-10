@@ -391,6 +391,7 @@ export component AppWindow inherits Window {
     in-out property <int> selected-chat: -1;
     in-out property <string> chat-title: "Select a conversation";
     in-out property <string> chat-kind: "";
+    in-out property <int> scroll-ticks: 0;
     in-out property <string> chat-initials: "";
     in-out property <color> chat-tint: Theme.accent;
     in-out property <string> draft;
@@ -407,6 +408,8 @@ export component AppWindow inherits Window {
     in-out property <int> selected-folder: 0;
     in-out property <[SearchRow]> search-results;
     in-out property <bool> search-open: false;
+
+    changed messages => { root.scroll-ticks = 60; }
 
     callback submit(string, string);
     callback submit-api(string, string);
@@ -913,10 +916,25 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                if root.selected-chat >= 0 : ScrollView {
+                if root.selected-chat >= 0 : Rectangle {
                     vertical-stretch: 1;
 
-                    VerticalLayout {
+                    Timer {
+                        interval: 16ms;
+                        running: root.scroll-ticks > 0;
+                        triggered => {
+                            messages_scroll.content-y = max(0px, messages_scroll.content-height - messages_scroll.height);                            root.scroll-ticks -= 1;
+                        }
+                    }
+
+                    messages_scroll := ScrollView {
+                        width: 100%;
+                        height: 100%;
+                        content-height: messages_layout.height;
+
+                    messages_layout := VerticalLayout {
+                        width: 100%;
+                        height: self.preferred-height;
                         padding-left: 28px;
                         padding-right: 28px;
                         spacing: 6px;
@@ -962,6 +980,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                    }
                     }
                 }
 
