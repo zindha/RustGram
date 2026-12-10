@@ -599,6 +599,7 @@ export component AppWindow inherits Window {
                 Rectangle { height: 10px; }
 
                 if root.search-open : VerticalLayout {
+                    vertical-stretch: 1;
                     spacing: 0;
                     HorizontalLayout {
                         height: 36px;
@@ -638,6 +639,7 @@ export component AppWindow inherits Window {
                 }
 
                 if !root.search-open : VerticalLayout {
+                    vertical-stretch: 1;
                     spacing: 0;
                     Text {
                         text: "Recent conversations";
