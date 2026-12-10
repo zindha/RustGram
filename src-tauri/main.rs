@@ -1,6 +1,12 @@
 slint::include_modules!();
 
+#[cfg(test)]
+mod conversation_tests;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+
+use rustgram::telegram::cache::{ConversationMessage, MessagePage};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustgram::local_data;
@@ -10,7 +16,7 @@ use rustgram::telegram::{
     ApiError, LoginRequest, LoginResponse, LoginStatus, SecretString, TelegramState,
 };
 use animato::{Easing, Tween, Update};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 
 fn start_reveal(ui: slint::Weak<AppWindow>) {
     std::thread::spawn(move || {
@@ -63,6 +69,22 @@ fn initials(title: &str) -> String {
         .to_uppercase()
 }
 
+fn kind_subtitle(kind: &str) -> String {
+    match kind {
+        "private" | "user" => "Last seen recently".to_owned(),
+        "bot" => "Bot".to_owned(),
+        "group" | "supergroup" => "Group chat".to_owned(),
+        "channel" => "Channel".to_owned(),
+        _ => "Telegram".to_owned(),
+    }
+}
+
+// Chat ids are cached as decimal peer ids and may arrive as either form.
+fn chat_matches(current: &str, chat_id: i64) -> bool {
+    current == chat_id.to_string()
+        || current.parse::<i64>().map(|value| value == chat_id).unwrap_or(false)
+}
+
 fn chat_time(date: i64) -> String {
     chrono::DateTime::from_timestamp(date, 0)
         .map(|value| value.format("%H:%M").to_string())
@@ -84,15 +106,175 @@ fn avatar_tint(index: usize) -> slint::Color {
     slint::Color::from_rgb_u8(red, green, blue)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ViewToken {
+    account: String,
+    chat: String,
+    generation: u64,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+struct ComposerState {
+    text: String,
+    mode: i32,
+    target: i32,
+    target_text: String,
+    target_outgoing: bool,
+    preview: String,
+    attachment: Option<(String, String)>,
+}
+
+#[derive(Default)]
+struct HistoryWindow {
+    messages: BTreeMap<i32, ConversationMessage>,
+    revision: i64,
+    next_before: Option<i32>,
+    has_more: bool,
+    server_initialized: bool,
+}
+
+impl HistoryWindow {
+    // A cache window is authoritative only for its covered range. Keep older
+    // pages if a live refresh started before an older-page request completed.
+    fn apply(&mut self, page: MessagePage, older: bool) -> bool {
+        if page.revision < self.revision {
+            return false;
+        }
+        self.revision = page.revision;
+        let server_page = page.source == rustgram::telegram::cache::PageSource::Server;
+        let first_server_page = server_page && !self.server_initialized;
+        let lower = page.messages.first().map(|message| message.id).unwrap_or(0);
+        if first_server_page && !older {
+            // The offline cache may be arbitrarily far behind Telegram. Do not
+            // keep its cursor and skip the gap between cached and fresh history.
+            self.messages.clear();
+        }
+        if !older {
+            self.messages.retain(|id, _| *id < lower);
+        }
+        for id in page.deleted_ids {
+            self.messages.remove(&id);
+        }
+        for message in page.messages {
+            self.messages.insert(message.id, message);
+        }
+        if server_page {
+            if older || first_server_page || page.next_before_id <= self.next_before {
+                // Empty older pages exhaust the cursor, but retain its boundary.
+                if page.next_before_id.is_some() { self.next_before = page.next_before_id; }
+                self.has_more = page.has_more;
+            }
+            self.server_initialized = true;
+        } else if !self.server_initialized {
+            self.next_before = page.next_before_id;
+            // A cache page cannot prove that remote history is exhausted.
+            self.has_more = true;
+        }
+        true
+    }
+}
+
 #[derive(Default)]
 struct ActiveChat {
     account: Option<String>,
     chat: Option<String>,
     attachment: Option<(String, String)>,
     client_sequence: u64,
+    generation: u64,
+    read_outbox_max: i32,
+    history: HistoryWindow,
+    drafts: HashMap<(String, String), ComposerState>,
+    sending: HashSet<(String, String)>,
+}
+
+impl ActiveChat {
+    fn token(&self) -> Option<ViewToken> {
+        Some(ViewToken {
+            account: self.account.clone()?,
+            chat: self.chat.clone()?,
+            generation: self.generation,
+        })
+    }
+
+    fn matches(&self, token: &ViewToken) -> bool {
+        self.token().as_ref() == Some(token)
+    }
+
+    fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.read_outbox_max = 0;
+        self.history = HistoryWindow::default();
+        self.attachment = None;
+    }
+
+    fn finish_send(&mut self, key: &(String, String), submitted: &ComposerState, accepted: bool) {
+        self.sending.remove(key);
+        if accepted && self.drafts.get(key) == Some(submitted) {
+            self.drafts.remove(key);
+        }
+    }
 }
 
 type SharedActiveChat = Arc<Mutex<ActiveChat>>;
+
+fn composer(ui: &AppWindow, active: &ActiveChat) -> ComposerState {
+    ComposerState {
+        text: ui.get_draft().to_string(),
+        mode: ui.get_compose_mode(),
+        target: ui.get_selected_message(),
+        target_text: ui.get_selected_message_text().to_string(),
+        target_outgoing: ui.get_selected_message_outgoing(),
+        preview: ui.get_reply_preview().to_string(),
+        attachment: active.attachment.clone(),
+    }
+}
+
+fn save_composer(ui: &AppWindow, active: &mut ActiveChat) {
+    if let Some(token) = active.token() {
+        let draft = composer(ui, active);
+        active.drafts.insert((token.account, token.chat), draft);
+    }
+}
+
+fn restore_composer(ui: &AppWindow, draft: &ComposerState) {
+    ui.set_draft(draft.text.clone().into());
+    ui.set_compose_mode(draft.mode);
+    ui.set_selected_message(draft.target);
+    ui.set_selected_message_text(draft.target_text.clone().into());
+    ui.set_selected_message_outgoing(draft.target_outgoing);
+    ui.set_reply_preview(draft.preview.clone().into());
+    ui.set_confirm_delete(false);
+    ui.set_has_attachment(draft.attachment.is_some());
+    ui.set_attachment_name(draft.attachment.as_ref().map(|(_, name)| name.clone()).unwrap_or_default().into());
+}
+
+fn clear_conversation(ui: &AppWindow, active: &mut ActiveChat) {
+    save_composer(ui, active);
+    active.invalidate();
+    active.chat = None;
+    ui.set_busy(false);
+    ui.set_history_loading(false);
+    ui.set_history_has_more(false);
+    ui.set_selected_chat(-1);
+    ui.set_chat_title("Select a conversation".into());
+    ui.set_chat_kind("".into());
+    ui.set_chat_initials("".into());
+    restore_composer(ui, &ComposerState { target: -1, ..Default::default() });
+    ui.invoke_prepare_message_update(1);
+    ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+}
+
+fn apply_history(ui: &AppWindow, active: &mut ActiveChat, page: MessagePage, mode: i32) {
+    if active.history.apply(page, mode == 2) {
+        let rows = message_rows(
+            active.history.messages.values().cloned().collect(),
+            active.read_outbox_max,
+        );
+        ui.set_history_has_more(active.history.has_more);
+        ui.invoke_prepare_message_update(mode);
+        ui.set_messages(ModelRc::new(VecModel::from(rows)));
+    }
+}
 
 #[derive(Default)]
 struct ChatListState {
@@ -160,6 +342,168 @@ fn message_meta(date: i64) -> String {
         .unwrap_or_default()
 }
 
+fn day_key(date: i64) -> i64 {
+    use chrono::Datelike;
+    let local = chrono::DateTime::from_timestamp(date, 0)
+        .map(|value| value.with_timezone(&chrono::Local))
+        .unwrap_or_else(chrono::Local::now);
+    local.date_naive().num_days_from_ce() as i64
+}
+
+fn day_label(date: i64) -> String {
+    use chrono::Local;
+    let today = Local::now().date_naive();
+    let day = chrono::DateTime::from_timestamp(date, 0)
+        .map(|value| value.with_timezone(&Local).date_naive())
+        .unwrap_or(today);
+    let delta = today.signed_duration_since(day).num_days();
+    match delta {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        _ if delta > 1 && delta < 7 => day.format("%A").to_string(),
+        _ => day.format("%d %b %Y").to_string(),
+    }
+}
+
+// Escape the markdown characters that Slint's CommonMark parser would otherwise
+// treat as syntax, so user text is shown verbatim when there are no entities.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' | '*' | '_' | '`' | '~' | '[' | ']' | '<' | '>' | '#' | '&' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+// Telegram entities use UTF-16 offsets; Slint's CommonMark uses UTF-8 byte ranges.
+fn utf16_to_byte(value: &str) -> Vec<usize> {
+    let mut map = Vec::with_capacity(value.len() + 1);
+    for (byte, ch) in value.char_indices() {
+        for _ in 0..ch.len_utf16() {
+            map.push(byte);
+        }
+    }
+    map.push(value.len());
+    map
+}
+
+fn escape_into(out: &mut Vec<char>, chars: &[char]) {
+    for &ch in chars {
+        if matches!(ch, '\\' | '*' | '_' | '`' | '~' | '[' | ']' | '<' | '>' | '#' | '&') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+}
+
+// Build a CommonMark string that preserves the message's formatting entities.
+fn entities_to_markdown(text: &str, entities: &[rustgram::telegram::cache::MessageEntityView]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let u16map = utf16_to_byte(text);
+    let code_units: usize = text.encode_utf16().count();
+    let span = |entity: &rustgram::telegram::cache::MessageEntityView| -> Option<(usize, usize)> {
+        let offset = entity.offset.max(0) as usize;
+        let end = offset.checked_add(entity.length.max(0) as usize)?;
+        if end > code_units || offset >= end {
+            return None;
+        }
+        let start = *u16map.get(offset)?;
+        let stop = *u16map.get(end)?;
+        Some((start, stop))
+    };
+    let open = |kind: &str| -> Option<String> {
+        Some(match kind {
+            "bold" => "**".into(),
+            "italic" => "*".into(),
+            "underline" => "<u>".into(),
+            "strikethrough" => "~~".into(),
+            "code" => "`".into(),
+            "pre" => "```\n".into(),
+            "text_link" => "[".into(),
+            _ => return None,
+        })
+    };
+    let close = |kind: &str, entity: &rustgram::telegram::cache::MessageEntityView| -> Option<String> {
+        Some(match kind {
+            "bold" => "**".into(),
+            "italic" => "*".into(),
+            "underline" => "</u>".into(),
+            "strikethrough" => "~~".into(),
+            "code" => "`".into(),
+            "pre" => "\n```".into(),
+            "text_link" => entity
+                .url
+                .as_deref()
+                .filter(|url| {
+                    let lower = url.to_ascii_lowercase();
+                    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("tg://")
+                })
+                .map(|url| format!("]({url})"))
+                .unwrap_or_default(),
+            _ => return None,
+        })
+    };
+
+    let mut items: Vec<(usize, usize, i64, String, String)> = Vec::new();
+    for (order, entity) in entities.iter().enumerate() {
+        let Some((start, end)) = span(entity) else { continue; };
+        let (Some(open_md), Some(close_md)) = (open(&entity.kind), close(&entity.kind, entity)) else {
+            continue;
+        };
+        if entity.kind == "text_link" && close_md.is_empty() {
+            continue;
+        }
+        let start_char = text[..start].chars().count();
+        let end_char = start_char + text[start..end].chars().count();
+        items.push((start_char, end_char, order as i64, open_md, close_md));
+    }
+    if items.is_empty() {
+        return escape_markdown(text);
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0).then((b.1 - b.0).cmp(&(a.1 - a.0))));
+
+    let mut opens_at = vec![Vec::new(); chars.len() + 1];
+    let mut closes_at = vec![Vec::new(); chars.len() + 1];
+    for (start, end, order, open_md, close_md) in items {
+        opens_at[start].push((order, open_md));
+        closes_at[end].push((order, close_md));
+    }
+    // Ascending ids open outer-first and close inner-first; equal offsets must
+    // stay deterministic, so sort ids rather than relying on insertion order.
+    for list in opens_at.iter_mut() {
+        list.sort_by_key(|(order, _)| *order);
+    }
+    for list in closes_at.iter_mut() {
+        list.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+
+    let mut out = Vec::with_capacity(text.len() * 2);
+    for index in 0..=chars.len() {
+        for (_, close_md) in &closes_at[index] {
+            out.extend(close_md.chars());
+        }
+        if index < chars.len() {
+            for (_, open_md) in &opens_at[index] {
+                out.extend(open_md.chars());
+            }
+            escape_into(&mut out, &chars[index..index + 1]);
+        }
+    }
+    out.into_iter().collect()
+}
+
+fn styled_from_markdown(markdown: &str) -> slint::StyledText {
+    slint::StyledText::from_markdown(markdown)
+        .unwrap_or_else(|_| slint::StyledText::from_plain_text(markdown))
+}
+
+
 fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<ChatRow> {
     chats
         .into_iter()
@@ -179,6 +523,7 @@ fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<Cha
             initials: initials(&chat.title).into(),
             tint: avatar_tint(index),
             unread: chat.unread_count,
+            read_outbox_max: chat.read_outbox_max_id,
         })
         .collect()
 }
@@ -193,22 +538,63 @@ fn media_label(name: &str) -> &'static str {
     }
 }
 
-fn message_rows(messages: Vec<rustgram::telegram::cache::ConversationMessage>) -> Vec<MessageRow> {
+fn message_rows(
+    messages: Vec<rustgram::telegram::cache::ConversationMessage>,
+    read_outbox_max: i32,
+) -> Vec<MessageRow> {
+    let mut previous_day: Option<i64> = None;
     messages
         .into_iter()
         .map(|message| {
-            let text = match (message.document_name.as_deref().map(media_label), message.text.is_empty()) {
-                (Some(label), true) => format!("{} · {}", label, message.document_name.unwrap_or_default()),
-                (Some(label), false) => format!("{} — {}", label, message.text),
-                (None, _) => message.text,
+            let markdown = match (
+                message
+                    .document_name
+                    .as_deref()
+                    .map(media_label),
+                message.text.is_empty(),
+            ) {
+                (Some(label), true) => escape_markdown(&format!(
+                    "{} · {}",
+                    label,
+                    message.document_name.clone().unwrap_or_default()
+                )),
+                (Some(label), false) => {
+                    let head = escape_markdown(&format!(
+                        "{} · {}",
+                        label,
+                        message.document_name.clone().unwrap_or_default()
+                    ));
+                    format!("_{head}_\n{}", entities_to_markdown(&message.text, &message.entities))
+                }
+                (None, _) => entities_to_markdown(&message.text, &message.entities),
             };
-            let span = (text.chars().count() as f32 * 7.2 + 36.0).clamp(160.0, 560.0) as i32;
+            let styled = styled_from_markdown(&markdown);
+            let span = (message.text.chars().count().max(1) as f32 * 7.2 + 40.0).clamp(160.0, 560.0) as i32;
+            let key = day_key(message.date);
+            let day_start = previous_day != Some(key);
+            previous_day = Some(key);
+            let delivered = message.outgoing && message.id <= read_outbox_max;
+            let reactions = message
+                .reactions
+                .into_iter()
+                .filter(|reaction| reaction.count > 0)
+                .map(|reaction| ReactionChip {
+                    emoji: reaction.emoji.into(),
+                    count: reaction.count,
+                    chosen: reaction.chosen,
+                })
+                .collect::<Vec<_>>();
             MessageRow {
                 id: message.id,
                 span,
-                text: text.into(),
+                text: message.text.into(),
+                styled,
                 meta: message_meta(message.date).into(),
                 outgoing: message.outgoing,
+                delivered,
+                day_start,
+                day_label: if day_start { day_label(message.date).into() } else { "".into() },
+                reactions: ModelRc::new(VecModel::from(reactions)),
             }
         })
         .collect()
@@ -250,9 +636,24 @@ async fn load_messages(
     state: &Arc<TelegramState>,
     account: &str,
     chat: &str,
-) -> Result<Vec<MessageRow>, String> {
-    let page = state.get_messages(account, chat, None).await?;
-    Ok(message_rows(page.messages))
+    oldest: Option<i32>,
+) -> Result<MessagePage, String> {
+    let mut window = state.get_messages(account, chat, None).await?;
+    // Re-read all pages currently on screen so edits/deletions in older history
+    // reconcile too. Never shrink back to just the latest 50 on a live update.
+    while window.has_more && oldest.is_some_and(|oldest| window.next_before_id.is_some_and(|id| id > oldest)) {
+        let before = window.next_before_id;
+        let page = state.get_messages(account, chat, before).await?;
+        if page.next_before_id.is_none() || page.next_before_id == before {
+            break;
+        }
+        window.messages.splice(0..0, page.messages);
+        window.deleted_ids.extend(page.deleted_ids);
+        window.next_before_id = page.next_before_id;
+        window.has_more = page.has_more;
+        window.revision = window.revision.max(page.revision);
+    }
+    Ok(window)
 }
 
 fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat, chat_list: &SharedChatList) {
@@ -271,16 +672,19 @@ fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &Sha
 
     if let Some(index) = selected {
         ui.set_selected_chat(index);
-    } else {
-        ui.set_selected_chat(-1);
-        ui.set_chat_title("Select a conversation".into());
-        ui.set_chat_kind("".into());
-        ui.set_chat_initials("".into());
-        ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+    } else if let Ok(mut active) = active.lock() {
+        clear_conversation(ui, &mut active);
     }
 
     if let Ok(mut state) = chat_list.lock() {
-        state.rows = chats;
+        state.rows = chats.clone();
+    }
+    if let Ok(mut state) = active.lock() {
+        if let Some(id) = state.chat.as_deref() {
+            if let Some(row) = chats.iter().find(|chat| chat.id.as_str() == id) {
+                state.read_outbox_max = row.read_outbox_max;
+            }
+        }
     }
     ui.set_chats(ModelRc::new(VecModel::from(visible)));
     ui.set_signed_in(true);
@@ -461,7 +865,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let select_state = state.clone();
     let select_runtime = runtime.handle().clone();
     let select_active = active.clone();
+    let select_host = host.clone();
     ui.on_select_chat(move |index| {
+        let Some(window) = ui_weak.upgrade() else { return; };
         let account_chat = {
             let active = match select_active.lock() {
                 Ok(active) => active,
@@ -484,34 +890,112 @@ fn main() -> Result<(), slint::PlatformError> {
                 chat.title.to_string(),
                 chat.initials.to_string(),
                 chat.tint,
+                chat.read_outbox_max,
+                chat.kind.to_string(),
+                kind_subtitle(chat.kind.as_str()),
             )
         };
-        let ui = ui_weak.clone();
-        if let Some(ui) = ui.upgrade() {
-            ui.set_selected_chat(index);
-            ui.set_chat_title(account_chat.2.clone().into());
-            ui.set_chat_initials(account_chat.3.clone().into());
-            ui.set_chat_tint(account_chat.4);
-            ui.set_chat_kind("Telegram".into());
-            ui.set_has_attachment(false);
-            ui.set_attachment_name("".into());
-            ui.set_busy(true);
-            ui.set_error("".into());
-        }
-        if let Ok(mut active) = select_active.lock() {
+        let token = {
+            let Ok(mut active) = select_active.lock() else { return; };
+            if active.chat.as_deref() == Some(account_chat.1.as_str()) { return; }
+            save_composer(&window, &mut active);
+            active.invalidate();
             active.chat = Some(account_chat.1.clone());
-            active.attachment = None;
-        }
+            active.read_outbox_max = account_chat.5;
+            let draft = active.drafts.get(&(account_chat.0.clone(), account_chat.1.clone())).cloned()
+                .unwrap_or(ComposerState { target: -1, ..Default::default() });
+            active.attachment = draft.attachment.clone();
+            restore_composer(&window, &draft);
+            window.set_busy(active.sending.contains(&(account_chat.0.clone(), account_chat.1.clone())));
+            active.token().unwrap()
+        };
+        window.set_selected_chat(index);
+        window.set_chat_title(account_chat.2.into());
+        window.set_chat_initials(account_chat.3.into());
+        window.set_chat_tint(account_chat.4);
+        window.set_chat_kind(account_chat.6.into());
+        window.set_subtitle(account_chat.7.into());
+        window.set_typing(false);
+        window.set_error("".into());
+        window.set_history_loading(true);
+        window.set_history_has_more(false);
+        window.invoke_prepare_message_update(1);
+        window.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+
+        let ui = ui_weak.clone();
         let state = select_state.clone();
-        let runtime = select_runtime.clone();
-        runtime.spawn(async move {
-            let result = load_messages(&state, &account_chat.0, &account_chat.1).await;
+        let active = select_active.clone();
+        let host = select_host.clone();
+        select_runtime.spawn(async move {
+            let cached = state.get_messages(&token.account, &token.chat, None).await;
+            let cached_ui = ui.clone();
+            let cached_active = active.clone();
+            let cached_token = token.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui.upgrade() {
-                    ui.set_busy(false);
+                {
+                    let Some(ui) = cached_ui.upgrade() else { return; };
+                    let Ok(mut active) = cached_active.lock() else { return; };
+                    if active.matches(&cached_token) {
+                        if let Ok(page) = cached { apply_history(&ui, &mut active, page, 1); }
+                    }
+                }
+            });
+            let result = state.refresh_messages(&token.account, &token.chat, None, &host).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                {
+                    let Some(ui) = ui.upgrade() else { return; };
+                    let Ok(mut active) = active.lock() else { return; };
+                    if !active.matches(&token) { return; }
+                    ui.set_history_loading(false);
                     match result {
-                        Ok(rows) => ui.set_messages(ModelRc::new(VecModel::from(rows))),
-                        Err(error) => ui.set_error(error.into()),
+                        Ok(page) => apply_history(&ui, &mut active, page, 0),
+                        Err(error) => {
+                            // A cached page may be incomplete while offline. Keep a retry
+                            // available even when the local cache has no older rows.
+                            ui.set_history_has_more(true);
+                            ui.set_error(error.message.into());
+                        }
+                    }
+                }
+            });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    let older_state = state.clone();
+    let older_active = active.clone();
+    let older_host = host.clone();
+    let older_runtime = runtime.handle().clone();
+    ui.on_load_older(move || {
+        let Some(window) = ui_weak.upgrade() else { return; };
+        if window.get_history_loading() { return; }
+        let (token, before) = {
+            let Ok(active) = older_active.lock() else { return; };
+            let Some(token) = active.token() else { return; };
+            let before = if active.history.server_initialized {
+                active.history.next_before
+            } else {
+                None // Retry the latest page before advancing an unverified cache cursor.
+            };
+            (token, before)
+        };
+        window.set_history_loading(true);
+        window.set_error("".into());
+        let ui = ui_weak.clone();
+        let state = older_state.clone();
+        let active = older_active.clone();
+        let host = older_host.clone();
+        older_runtime.spawn(async move {
+            let result = state.refresh_messages(&token.account, &token.chat, before, &host).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                {
+                    let Some(ui) = ui.upgrade() else { return; };
+                    let Ok(mut active) = active.lock() else { return; };
+                    if !active.matches(&token) { return; }
+                    ui.set_history_loading(false);
+                    match result {
+                        Ok(page) => apply_history(&ui, &mut active, page, if before.is_some() { 2 } else { 0 }),
+                        Err(error) => ui.set_error(error.message.into()),
                     }
                 }
             });
@@ -523,13 +1007,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let attach_runtime = runtime.handle().clone();
     let attach_active = active.clone();
     ui.on_attach_file(move || {
-        let Some(account) = attach_active
-            .lock()
-            .ok()
-            .and_then(|active| active.account.clone())
-        else {
-            return;
-        };
+        let Some(token) = attach_active.lock().ok().and_then(|active| active.token()) else { return; };
+        if ui_weak.upgrade().is_none_or(|ui| ui.get_busy()) { return; }
+        let account = token.account.clone();
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
             ui.set_busy(true);
@@ -544,8 +1024,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 .flatten();
             let Some(path) = path else {
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = ui.upgrade() {
-                        ui.set_busy(false);
+                    {
+                        let Some(ui) = ui.upgrade() else { return; };
+                        let Ok(active) = active.lock() else { return; };
+                        if active.matches(&token) { ui.set_busy(false); }
                     }
                 });
                 return;
@@ -560,13 +1042,14 @@ fn main() -> Result<(), slint::PlatformError> {
             )
             .await;
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui.upgrade() {
+                {
+                    let Some(ui) = ui.upgrade() else { return; };
+                    let Ok(mut active) = active.lock() else { return; };
+                    if !active.matches(&token) { return; }
                     ui.set_busy(false);
                     match result {
                         Ok(asset) => {
-                            if let Ok(mut active) = active.lock() {
-                                active.attachment = Some((asset.id, asset.name.clone()));
-                            }
+                            active.attachment = Some((asset.id, asset.name.clone()));
                             ui.set_attachment_name(asset.name.into());
                             ui.set_has_attachment(true);
                         }
@@ -595,18 +1078,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let send_runtime = runtime.handle().clone();
     let send_active = active.clone();
     ui.on_send_message(move |text| {
-        let (mode, target) = ui_weak
-            .upgrade()
-            .map(|ui| (ui.get_compose_mode(), ui.get_selected_message()))
-            .unwrap_or((0, -1));
-        let (account, chat, client_id, mut attachment) = {
+        let Some(window) = ui_weak.upgrade() else { return; };
+        if window.get_busy() { return; }
+        let mode = window.get_compose_mode();
+        let target = window.get_selected_message();
+        let (token, submitted, client_id, mut attachment, oldest) = {
             let mut active = match send_active.lock() {
                 Ok(active) => active,
                 Err(_) => return,
             };
-            let (Some(account), Some(chat)) = (active.account.clone(), active.chat.clone()) else {
-                return;
-            };
+            let Some(token) = active.token() else { return; };
+            let submitted = composer(&window, &active);
             active.client_sequence = active.client_sequence.wrapping_add(1);
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -614,12 +1096,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 .unwrap_or_default();
             let attachment = active.attachment.clone();
             (
-                account,
-                chat,
+                token,
+                submitted,
                 format!("native-{nanos}-{}", active.client_sequence),
                 attachment,
+                active.history.messages.keys().next().copied(),
             )
         };
+        let account = token.account.clone();
+        let chat = token.chat.clone();
         if mode == 2 {
             attachment = None;
         }
@@ -627,11 +1112,13 @@ fn main() -> Result<(), slint::PlatformError> {
             return;
         }
         let ui = ui_weak.clone();
-        if let Some(ui) = ui.upgrade() {
-            ui.set_busy(true);
-            ui.set_error("".into());
-            ui.set_draft("".into());
+        if let Ok(mut active) = send_active.lock() {
+            if !active.sending.insert((account.clone(), chat.clone())) { return; }
         }
+        // Keep the exact composer (including reply/edit/attachment) until the
+        // backend accepts it. A failure no longer destroys the user's input.
+        window.set_busy(true);
+        window.set_error("".into());
         let state = send_state.clone();
         let host = send_host.clone();
         let clear_active = send_active.clone();
@@ -672,31 +1159,31 @@ fn main() -> Result<(), slint::PlatformError> {
                         .map(|_| ()),
                 }
             };
-            let rows = if result.is_ok() {
-                load_messages(&state, &account, &chat).await.ok()
+            let page = if result.is_ok() {
+                load_messages(&state, &account, &chat, oldest).await.ok()
             } else {
                 None
             };
-            if result.is_ok() {
-                if let Ok(mut active) = clear_active.lock() {
-                    active.attachment = None;
-                }
-            }
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui.upgrade() {
-                    ui.set_busy(false);
-                    if let Err(error) = result {
-                        ui.set_error(error.message.into());
-                    } else {
-                        ui.set_compose_mode(0);
-                        ui.set_reply_preview("".into());
-                        ui.set_selected_message(-1);
-                        ui.set_confirm_delete(false);
-                        ui.set_has_attachment(false);
-                        ui.set_attachment_name("".into());
+                {
+                    let Some(ui) = ui.upgrade() else { return; };
+                    let Ok(mut active) = clear_active.lock() else { return; };
+                    let key = (account, chat);
+                    active.finish_send(&key, &submitted, result.is_ok());
+                    let same_chat = active.account.as_deref() == Some(key.0.as_str())
+                        && active.chat.as_deref() == Some(key.1.as_str());
+                    if result.is_ok() {
+                        if same_chat && composer(&ui, &active) == submitted {
+                            active.attachment = None;
+                            restore_composer(&ui, &ComposerState { target: -1, ..Default::default() });
+                        }
                     }
-                    if let Some(rows) = rows {
-                        ui.set_messages(ModelRc::new(VecModel::from(rows)));
+                    if same_chat {
+                        ui.set_busy(false);
+                        if let Err(error) = result { ui.set_error(error.message.into()); }
+                    }
+                    if active.matches(&token) {
+                        if let Some(page) = page { apply_history(&ui, &mut active, page, 0); }
                     }
                 }
             });
@@ -828,42 +1315,43 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let message_id = ui.get_selected_message();
         let for_everyone = ui.get_selected_message_outgoing();
-        let (account, chat) = {
-            let active = match delete_active.lock() {
-                Ok(active) => active,
-                Err(_) => return,
-            };
-            let (Some(account), Some(chat)) = (active.account.clone(), active.chat.clone()) else {
-                return;
-            };
-            (account, chat)
+        let (token, oldest) = {
+            let Ok(active) = delete_active.lock() else { return; };
+            let Some(token) = active.token() else { return; };
+            (token, active.history.messages.keys().next().copied())
         };
+        let account = token.account.clone();
+        let chat = token.chat.clone();
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
             ui.set_confirm_delete(false);
             ui.set_error("".into());
         }
         let state = delete_state.clone();
+        let active = delete_active.clone();
         let host = delete_host.clone();
         delete_runtime.spawn(async move {
             let result = state
                 .delete_message(&account, &chat, message_id, for_everyone, &host)
                 .await;
             let rows = if result.is_ok() {
-                load_messages(&state, &account, &chat).await.ok()
+                load_messages(&state, &account, &chat, oldest).await.ok()
             } else {
                 None
             };
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui.upgrade() {
+                {
+                    let Some(ui) = ui.upgrade() else { return; };
+                    let Ok(mut active) = active.lock() else { return; };
+                    if !active.matches(&token) { return; }
                     match result {
                         Ok(()) => {
-                            ui.set_selected_message(-1);
-                            ui.set_compose_mode(0);
-                            ui.set_reply_preview("".into());
-                            if let Some(rows) = rows {
-                                ui.set_messages(ModelRc::new(VecModel::from(rows)));
+                            if ui.get_selected_message() == message_id {
+                                ui.set_selected_message(-1);
+                                ui.set_compose_mode(0);
+                                ui.set_reply_preview("".into());
                             }
+                            if let Some(page) = rows { apply_history(&ui, &mut active, page, 0); }
                         }
                         Err(error) => ui.set_error(error.message.into()),
                     }
@@ -901,13 +1389,8 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_selected_chat(index);
         } else {
             if let Ok(mut active) = folder_active.lock() {
-                active.chat = None;
+                clear_conversation(&ui, &mut active);
             }
-            ui.set_selected_chat(-1);
-            ui.set_chat_title("Select a conversation".into());
-            ui.set_chat_kind("".into());
-            ui.set_chat_initials("".into());
-            ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
         }
     });
 
@@ -993,78 +1476,130 @@ fn main() -> Result<(), slint::PlatformError> {
     let live_chat_list = chat_list.clone();
     runtime.handle().spawn(async move {
         loop {
-            match live_events.recv().await {
-                Ok(event) if event.name == "telegram://conversation" => {}
-                Ok(_) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+            let event = match live_events.recv().await {
+                Ok(event) => event,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    live_events_handle_conversation(&live_ui, &live_state, &live_active, &live_chat_list).await;
+                    continue;
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            while live_events.try_recv().is_ok() {}
-
-            let (Some(account), selected_chat) = ({
-                let active = match live_active.lock() {
-                    Ok(active) => active,
-                    Err(_) => break,
-                };
-                (active.account.clone(), active.chat.clone())
-            }) else {
-                continue;
             };
-            let chats = match live_state.get_chats(&account).await {
-                Ok(chats) => chats,
-                Err(_) => continue,
-            };
-            let all_rows = chat_rows(chats);
-            let folder = live_chat_list
-                .lock()
-                .map(|state| state.folder)
-                .unwrap_or(0);
-            let rows = filtered_chats(&all_rows, folder);
-            if let Ok(mut state) = live_chat_list.lock() {
-                state.rows = all_rows;
-            }
-            let selected_index = selected_chat
-                .as_ref()
-                .and_then(|id| rows.iter().position(|chat| chat.id.as_str() == id));
-            if selected_chat.is_some() && selected_index.is_none() {
-                if let Ok(mut active) = live_active.lock() {
-                    active.chat = None;
-                }
-            }
-            let messages = if let Some(index) = selected_index {
-                let chat = rows[index].id.to_string();
-                live_state
-                    .get_messages(&account, &chat, None)
-                    .await
-                    .ok()
-                    .map(|page| message_rows(page.messages))
-            } else {
-                None
-            };
-            let ui = live_ui.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui.upgrade() {
-                    ui.set_chats(ModelRc::new(VecModel::from(rows)));
-                    match selected_index {
-                        Some(index) => ui.set_selected_chat(index as i32),
-                        None => {
-                            ui.set_selected_chat(-1);
-                            ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
-                            ui.set_chat_title("Select a conversation".into());
-                            ui.set_chat_kind("".into());
-                            ui.set_chat_initials("".into());
+            let name = event.name.clone();
+            match name.as_str() {
+                "telegram://presence" => {
+                    let payload = event.payload;
+                    let active = live_active.clone();
+                    let ui = live_ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = ui.upgrade() else { return; };
+                        let Ok(active) = active.lock() else { return; };
+                        let Some(chat_id) = payload.get("chat_id").and_then(|value| value.as_i64()) else { return; };
+                        let action = payload.get("action").and_then(|v| v.as_str()).unwrap_or_default();
+                        let Some(current) = active.chat.as_deref() else { return; };
+                        if !chat_matches(current, chat_id) {
+                            return;
                         }
-                    }
-                    if let Some(messages) = messages {
-                        ui.set_messages(ModelRc::new(VecModel::from(messages)));
-                    }
+                        match action {
+                            "typing" => {
+                                ui.set_typing(true);
+                                start_typing_expiry(ui.as_weak());
+                            }
+                            "online" => ui.set_subtitle("online".into()),
+                            "offline" => ui.set_subtitle(kind_subtitle("private").into()),
+                            _ => {}
+                        }
+                    });
                 }
-            });
+                "telegram://conversation" => {
+                    // Read the connection state from this event before refreshing,
+                    // then debounce the many conversation events into one refresh.
+                    let connection = event
+                        .payload
+                        .get("change")
+                        .and_then(|change| change.get("state"))
+                        .and_then(|state| state.as_str())
+                        .map(|state| state == "online");
+                    if let Some(online) = connection {
+                        let ui = live_ui.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui.upgrade() {
+                                ui.set_connected(online);
+                            }
+                        });
+                    }
+                    live_events_handle_conversation(&live_ui, &live_state, &live_active, &live_chat_list).await;
+                }
+                _ => {}
+            }
         }
     });
 
     let _database = database;
     let _runtime = runtime;
     ui.run()
+}
+
+// Coalesce a burst of conversation events, then reconcile the chat list and the
+// currently open history once the stream goes quiet for 150 ms.
+async fn live_events_handle_conversation(
+    live_ui: &Weak<AppWindow>,
+    live_state: &Arc<TelegramState>,
+    live_active: &SharedActiveChat,
+    live_chat_list: &SharedChatList,
+) {
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let (Some(account), token, oldest) = ({
+        let Ok(active) = live_active.lock() else { return; };
+        (active.account.clone(), active.token(), active.history.messages.keys().next().copied())
+    }) else { return; };
+    let chats = match live_state.get_chats(&account).await {
+        Ok(chats) => chats,
+        Err(_) => return,
+    };
+    let all_rows = chat_rows(chats);
+    let page = if let Some(token) = &token {
+        load_messages(live_state, &account, &token.chat, oldest).await.ok()
+    } else { None };
+    let ui = live_ui.clone();
+    let active = live_active.clone();
+    let chat_list = live_chat_list.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        {
+            let Some(ui) = ui.upgrade() else { return; };
+            let Ok(mut active) = active.lock() else { return; };
+            let Ok(mut chat_list) = chat_list.lock() else { return; };
+            if active.account.as_deref() != Some(account.as_str()) { return; }
+            // Filter and select at application time, not before the await:
+            // the user may have switched chat or folder in the meantime.
+            chat_list.rows = all_rows;
+            let rows = filtered_chats(&chat_list.rows, chat_list.folder);
+            let selected_index = active.chat.as_ref().and_then(|id| rows.iter().position(|chat| chat.id.as_str() == id));
+            ui.set_chats(ModelRc::new(VecModel::from(rows)));
+            if let Some(index) = selected_index {
+                ui.set_selected_chat(index as i32);
+                if let Some(chat) = chat_list.rows.iter().find(|chat| active.chat.as_deref() == Some(chat.id.as_str())) {
+                    active.read_outbox_max = chat.read_outbox_max;
+                }
+                if token.as_ref().is_some_and(|token| active.matches(token)) {
+                    ui.set_typing(false);
+                    if let Some(page) = page { apply_history(&ui, &mut active, page, 0); }
+                }
+            } else {
+                ui.set_typing(false);
+                clear_conversation(&ui, &mut active);
+            }
+        }
+    });
+}
+
+// A typing indicator clears itself if no further typing update arrives.
+fn start_typing_expiry(ui: Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(3500));
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_typing(false);
+            }
+        });
+    });
 }

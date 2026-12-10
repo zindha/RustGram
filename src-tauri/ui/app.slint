@@ -27,14 +27,26 @@ export struct ChatRow {
     initials: string,
     tint: color,
     unread: int,
+    read-outbox-max: int,
+}
+
+export struct ReactionChip {
+    emoji: string,
+    count: int,
+    chosen: bool,
 }
 
 export struct MessageRow {
     id: int,
     span: int,
     text: string,
+    styled: styled-text,
     meta: string,
     outgoing: bool,
+    delivered: bool,
+    day-start: bool,
+    day-label: string,
+    reactions: [ReactionChip],
 }
 
 export struct FolderRow {
@@ -367,6 +379,77 @@ component FolderTab inherits Rectangle {
     }
 }
 
+// Expose live geometry through aliases even while the conversation is conditional.
+// The inherited bindings remain reactive when aliased by AppWindow.
+component MessageScroll inherits ScrollView {
+    // in-out permits the instance's two-way aliases; AppWindow only reads these.
+    in-out property <length> measured-content-height: self.content-height;
+    in-out property <length> measured-visible-height: self.visible-height;
+}
+
+component DaySeparator inherits Rectangle {
+    in property <string> label;
+
+    height: 28px;
+
+    pill := Rectangle {
+        width: time-text.preferred-width + 22px;
+        height: 22px;
+        y: 3px;
+        x: (parent.width - self.width) / 2;
+        border-radius: 11px;
+        background: #E3E8EF;
+
+        time-text := Text {
+            text: root.label;
+            color: Theme.muted;
+            font-family: Theme.font;
+            font-size: 11px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Three dots that pulse in a travelling wave. 0..2 cycles through them.
+component TypingDots inherits Rectangle {
+    in property <int> phase;
+    width: 30px;
+    height: 18px;
+
+    Rectangle {
+        x: 3px;
+        y: (parent.height - 6px) / 2 - (root.phase == 0 ? 2px : 0px);
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.muted;
+        opacity: root.phase == 0 ? 1.0 : 0.45;
+        animate y, opacity { duration: 220ms; }
+    }
+    Rectangle {
+        x: 12px;
+        y: (parent.height - 6px) / 2 - (root.phase == 1 ? 2px : 0px);
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.muted;
+        opacity: root.phase == 1 ? 1.0 : 0.45;
+        animate y, opacity { duration: 220ms; }
+    }
+    Rectangle {
+        x: 21px;
+        y: (parent.height - 6px) / 2 - (root.phase == 2 ? 2px : 0px);
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.muted;
+        opacity: root.phase == 2 ? 1.0 : 0.45;
+        animate y, opacity { duration: 220ms; }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "RustGram";
     width: 1120px;
@@ -391,9 +474,13 @@ export component AppWindow inherits Window {
     in-out property <int> selected-chat: -1;
     in-out property <string> chat-title: "Select a conversation";
     in-out property <string> chat-kind: "";
-    in-out property <int> scroll-ticks: 0;
+    in-out property <bool> history-loading: false;
+    in-out property <bool> history-has-more: true;
     in-out property <string> chat-initials: "";
     in-out property <color> chat-tint: Theme.accent;
+    in-out property <string> subtitle: "";
+    in-out property <bool> typing: false;
+    in-out property <bool> connected: true;
     in-out property <string> draft;
     in-out property <bool> has-attachment: false;
     in-out property <string> attachment-name;
@@ -409,7 +496,78 @@ export component AppWindow inherits Window {
     in-out property <[SearchRow]> search-results;
     in-out property <bool> search-open: false;
 
-    changed messages => { root.scroll-ticks = 60; }
+    private property <length> message-content-height;
+    private property <length> message-visible-height;
+    private property <length> message-scroll-y;
+    private property <length> message-old-height;
+    private property <length> message-old-y;
+    private property <int> message-update-mode: 0;
+    private property <bool> message-follow-bottom: false;
+    private property <bool> message-update-pending: false;
+    private property <bool> message-reset-waiting: false;
+    private property <int> message-settle-steps: 0;
+
+    callback load-older();
+    // Call immediately before replacing messages: 0=regular, 1=reset, 2=prepend.
+    callback prepare-message-update(int);
+    prepare-message-update(mode) => {
+        root.message-old-height = root.message-content-height;
+        root.message-old-y = root.message-scroll-y;
+        root.message-update-mode = mode;
+        if mode == 1 {
+            // A chat can be cleared first and receive its initial rows much later.
+            root.message-reset-waiting = true;
+        }
+        root.message-follow-bottom = mode == 1 || (mode != 2 &&
+            (root.message-reset-waiting || max(0px,
+                root.message-content-height - root.message-visible-height) + root.message-scroll-y <= 48px));
+        root.message-update-pending = true;
+        root.message-settle-steps = 4;
+    }
+
+    function restore-message-position() {
+        if root.message-update-pending {
+            let bottom = max(0px, root.message-content-height - root.message-visible-height);
+            // A prepend changes only the height above the old rows. Always use the
+            // original snapshot, not the previous restoration (which would drift).
+            let target = root.message-follow-bottom ? bottom : min(bottom, max(0px,
+                -root.message-old-y + (root.message-update-mode == 2 ?
+                    root.message-content-height - root.message-old-height : 0px)));
+            // Slint content-y is a negative content translation, not a
+            // positive scrollbar offset.
+            if target + root.message-scroll-y > 0.5px || target + root.message-scroll-y < -0.5px {
+                root.message-scroll-y = -target;
+            }
+        }
+    }
+
+    changed message-content-height => { root.restore-message-position(); }
+    changed message-visible-height => { root.restore-message-position(); }
+
+    // Geometry changes do the restoration. This short, bounded settling window
+    // also covers deferred repeater layout and same-height model replacements.
+    // It never keeps the reader pinned: scrolled cancels it immediately below.
+    Timer {
+        interval: 16ms;
+        running: root.message-update-pending && root.message-settle-steps > 0;
+        triggered => {
+            root.restore-message-position();
+            root.message-settle-steps -= 1;
+            if root.message-settle-steps == 0 {
+                root.message-update-pending = false;
+                if root.messages.length > 0 {
+                    root.message-reset-waiting = false;
+                }
+            }
+        }
+    }
+
+    typing-clock := Timer {
+        interval: 400ms;
+        running: root.typing;
+        property <int> phase: 0;
+        triggered => { self.phase = Math.mod(self.phase + 1, 3); }
+    }
 
     callback submit(string, string);
     callback submit-api(string, string);
@@ -863,11 +1021,37 @@ export component AppWindow inherits Window {
                                 font-weight: 600;
                                 overflow: elide;
                             }
-                            Text {
-                                text: root.selected-chat >= 0 ? root.chat-kind : "Choose a chat from the list";
-                                color: Theme.muted;
-                                font-family: Theme.font;
-                                font-size: 12px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                cross-axis-alignment: center;
+                                Text {
+                                    text: root.typing ? "typing" : (root.selected-chat >= 0 ? root.subtitle : "Choose a chat from the list");
+                                    color: root.typing ? Theme.accent : Theme.muted;
+                                    font-family: Theme.font;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                                if root.typing : TypingDots {
+                                    phase: typing-clock.phase;
+                                    width: 26px;
+                                    height: 14px;
+                                }
+                            }
+                        }
+
+                        if root.selected-chat >= 0 : Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 10px;
+                            background: root.connected ? #E7F6EE : #FDECEA;
+
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: root.connected ? #16A34A : #DC2626;
                             }
                         }
                     }
@@ -919,63 +1103,128 @@ export component AppWindow inherits Window {
                 if root.selected-chat >= 0 : Rectangle {
                     vertical-stretch: 1;
 
-                    Timer {
-                        interval: 16ms;
-                        running: root.scroll-ticks > 0;
-                        triggered => {
-                            messages_scroll.content-y = max(0px, messages_scroll.content-height - messages_scroll.height);                            root.scroll-ticks -= 1;
-                        }
+                    // A permanent-height top control also serves as retry after a
+                    // failed request; the backend leaves history-has-more true.
+                    QuietButton {
+                        x: 28px;
+                        y: 4px;
+                        width: parent.width - 56px;
+                        height: 40px;
+                        label: root.history-loading ? "Loading older messages..." :
+                            (root.history-has-more ? "Load older messages / retry" : "No older messages");
+                        enabled: !root.history-loading && root.history-has-more;
+                        clicked => { root.load-older(); }
                     }
 
-                    messages_scroll := ScrollView {
+                    messages_scroll := MessageScroll {
+                        y: 48px;
                         width: 100%;
-                        height: 100%;
-                        content-height: messages_layout.height;
+                        height: max(0px, parent.height - 48px);
+                        content-height: max(messages_layout.height, self.visible-height);
+                        content-y <=> root.message-scroll-y;
+                        measured-content-height <=> root.message-content-height;
+                        measured-visible-height <=> root.message-visible-height;
+                        horizontal-scrollbar-policy: always-off;
+                        scrolled => {
+                            // ScrollView emits this for wheel/pan/scrollbar input,
+                            // not for our programmatic content-y assignments.
+                            root.message-update-pending = false;
+                            root.message-reset-waiting = false;
+                            root.message-settle-steps = 0;
+                        }
 
                     messages_layout := VerticalLayout {
                         width: 100%;
                         height: self.preferred-height;
+                        y: max(0px, messages_scroll.visible-height - self.height);
                         padding-left: 28px;
                         padding-right: 28px;
+                        padding-top: 8px;
+                        padding-bottom: 12px;
                         spacing: 6px;
 
-                        for message in root.messages : HorizontalLayout {
-                            alignment: message.outgoing ? end : start;
+                        for message in root.messages : VerticalLayout {
+                            spacing: 2px;
 
-                            Rectangle {
-                                width: max(160px, min(560px, message.span * 1px));
-                                height: message-body.preferred-height + 18px;
-                                border-radius: 14px;
-                                background: message.outgoing ? Theme.accent : Theme.surface;
-                                border-width: message.outgoing ? 0px : 1px;
-                                border-color: Theme.line;
+                            if message.day-start : DaySeparator {
+                                label: message.day-label;
+                            }
 
-                                message-body := VerticalLayout {
-                                    x: 13px;
-                                    y: 9px;
-                                    width: parent.width - 26px;
-                                    spacing: 3px;
+                            HorizontalLayout {
+                                alignment: message.outgoing ? end : start;
 
-                                    Text {
-                                        text: message.text;
-                                        color: message.outgoing ? #FFFFFF : Theme.ink;
-                                        font-family: Theme.font;
-                                        font-size: 14px;
-                                        wrap: word-wrap;
+                                Rectangle {
+                                    width: max(160px, min(560px, message.span * 1px));
+                                    height: message-body.preferred-height + 18px;
+                                    border-radius: 14px;
+                                    background: message.outgoing ? Theme.accent : Theme.surface;
+                                    border-width: message.outgoing ? 0px : 1px;
+                                    border-color: Theme.line;
+
+                                    message-body := VerticalLayout {
+                                        x: 13px;
+                                        y: 9px;
+                                        width: parent.width - 26px;
+                                        spacing: 4px;
+
+                                        if message.text != "" : StyledText {
+                                            width: parent.width;
+                                            text: message.styled;
+                                            default-color: message.outgoing ? #FFFFFF : Theme.ink;
+                                            default-font-family: Theme.font;
+                                            default-font-size: 14px;
+                                            link-color: message.outgoing ? #DCE7FF : Theme.accent;
+                                            selectable: true;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            alignment: message.outgoing ? end : start;
+
+                                            if message.meta != "" : Text {
+                                                text: message.meta;
+                                                color: message.outgoing ? #C7D7FF : Theme.faint;
+                                                font-family: Theme.font;
+                                                font-size: 10.5px;
+                                                vertical-alignment: center;
+                                            }
+
+                                            if message.outgoing : Image {
+                                                width: 15px;
+                                                height: 15px;
+                                                source: @image-url("icons/checks.svg");
+                                                colorize: message.delivered ? Theme.accent-strong : (message.outgoing ? #C7D7FF : Theme.faint);
+                                            }
+                                        }
                                     }
-                                    Text {
-                                        text: message.meta;
-                                        color: message.outgoing ? #C7D7FF : Theme.faint;
-                                        font-family: Theme.font;
-                                        font-size: 10.5px;
-                                        horizontal-alignment: message.outgoing ? right : left;
+
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.select-message(message.id, message.outgoing, message.text);
+                                        }
                                     }
                                 }
+                            }
 
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.select-message(message.id, message.outgoing, message.text);
+                            if message.reactions.length > 0 : HorizontalLayout {
+                                alignment: message.outgoing ? end : start;
+                                spacing: 4px;
+                                for reaction in message.reactions : Rectangle {
+                                    height: 22px;
+                                    width: reaction-text.preferred-width + 20px;
+                                    border-radius: 11px;
+                                    border-width: 1px;
+                                    border-color: reaction.chosen ? Theme.accent : Theme.line;
+                                    background: reaction.chosen ? Theme.accent-soft : #FFFFFF;
+
+                                    reaction-text := Text {
+                                        text: reaction.emoji + " " + reaction.count;
+                                        color: reaction.chosen ? Theme.accent-strong : Theme.muted;
+                                        font-family: Theme.font;
+                                        font-size: 11px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
                                     }
                                 }
                             }

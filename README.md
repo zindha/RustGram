@@ -41,6 +41,9 @@ Implemented in the native shell:
 - Encrypted local database bootstrap and Telegram session startup.
 - Phone/code/two-step login and saved-session checks.
 - Chat list with local folder tabs, message history loading, text message sending, single-file attachments, replies, edits, deletion, and global message search.
+- Rich message rendering: Telegram formatting entities (bold, italic, underline, strikethrough, code, pre, links) rendered with Slint's native `StyledText` — no webview — plus date separators, reaction chips, outgoing delivery checks, and live typing/connection state.
+- Older-history loading through a load/retry control; live refreshes retain loaded history. Scroll updates follow the bottom only when already near it and preserve position when older messages are prepended.
+- Conversation-scoped async results and in-memory composer recovery across chat switches. Failed sends retain text, reply/edit context, and staged attachment; composer drafts are not yet restored across app restarts.
 - ntgcalls dynamic loading for the call backend.
 
 Still being ported from the previous UI:

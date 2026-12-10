@@ -1,5 +1,9 @@
 fn main() {
-    slint_build::compile("ui/app.slint").expect("Failed to compile the RustGram interface");
+    // Slint 1.19 is pinned in Cargo.toml; the styled-text type and the StyledText
+    // element (used for native, webview-free message formatting) require it.
+    let config = slint_build::CompilerConfiguration::new().with_edition((1, 19));
+    slint_build::compile_with_config("ui/app.slint", config)
+        .expect("Failed to compile the RustGram interface");
     #[cfg(target_os = "windows")]
     if let Ok(lib_dir) = std::env::var("NTGCALLS_LIB_DIR") {
         let dll = std::path::Path::new(&lib_dir).join("ntgcalls.dll");
