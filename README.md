@@ -21,12 +21,10 @@ This installs `ntgcalls.dll` under `.ntgcalls/`. The Cargo build copies it besid
 ## Run
 
 ```powershell
-$env:TELEGRAM_API_ID = "YOUR_NUMERIC_API_ID"
-$env:TELEGRAM_API_HASH = "YOUR_32_CHARACTER_API_HASH"
 cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
-The backend reads the credentials at runtime; they are not compiled into the binary. Enter your phone number, the Telegram code, and your two-step password if requested. Saved sessions are restored on later launches.
+RustGram asks for the API ID and API HASH before the phone number. The credentials are not compiled into the binary and are not persisted between launches; TELEGRAM_API_ID and TELEGRAM_API_HASH, when set, prefill the fields. Enter your phone number, the Telegram code, and your two-step password if requested. Saved sessions are restored on later launches.
 
 ## Build
 

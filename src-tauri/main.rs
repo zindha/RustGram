@@ -289,6 +289,32 @@ fn main() -> Result<(), slint::PlatformError> {
     let active: SharedActiveChat = Arc::new(Mutex::new(ActiveChat::default()));
 
     let ui = AppWindow::new()?;
+    ui.set_api_id(std::env::var("TELEGRAM_API_ID").unwrap_or_default().into());
+    ui.set_api_hash(std::env::var("TELEGRAM_API_HASH").unwrap_or_default().into());
+    ui.set_api_ready(false);
+    ui.set_status("Enter your Telegram API credentials to continue.".into());
+
+    let ui_weak = ui.as_weak();
+    ui.on_submit_api(move |api_id, api_hash| {
+        let api_id = api_id.trim().to_string();
+        let api_hash = api_hash.trim().to_string();
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        if api_id.parse::<u32>().ok().filter(|value| *value > 0).is_none() {
+            ui.set_error("API ID must be a positive number.".into());
+            return;
+        }
+        if api_hash.len() != 32 || !api_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            ui.set_error("API HASH must be exactly 32 hexadecimal characters.".into());
+            return;
+        }
+        std::env::set_var("TELEGRAM_API_ID", &api_id);
+        std::env::set_var("TELEGRAM_API_HASH", &api_hash);
+        ui.set_api_ready(true);
+        ui.set_error("".into());
+        ui.set_status("Enter your phone number to sign in.".into());
+    });
 
     let ui_weak = ui.as_weak();
     let submit_state = state.clone();

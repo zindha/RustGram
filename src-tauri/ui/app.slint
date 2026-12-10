@@ -173,6 +173,7 @@ component TextField inherits Rectangle {
         x: root.flat ? 0px : 14px;
         width: parent.width - (root.flat ? 0px : 28px);
         height: 100%;
+        vertical-alignment: center;
         text <=> root.text;
         single-line: true;
         font-family: Theme.font;
@@ -340,6 +341,9 @@ export component AppWindow inherits Window {
 
     in-out property <string> status: "Enter your phone number to sign in.";
     in-out property <string> error;
+    in-out property <string> api-id;
+    in-out property <string> api-hash;
+    in-out property <bool> api-ready: false;
     in-out property <string> phone;
     in-out property <string> code;
     in-out property <string> password;
@@ -369,6 +373,7 @@ export component AppWindow inherits Window {
     in-out property <bool> search-open: false;
 
     callback submit(string, string);
+    callback submit-api(string, string);
     callback check-session();
     callback select-chat(int);
     callback send-message(string);
@@ -482,7 +487,55 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { height: 26px; }
 
-                    if !root.need-code && !root.need-password : VerticalLayout {
+                    if !root.api-ready : VerticalLayout {
+                        spacing: 0;
+                        Text {
+                            text: "API ID";
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        Rectangle { height: 7px; }
+                        Rectangle {
+                            height: 46px;
+                            TextField {
+                                height: 46px;
+                                placeholder: "Numeric API ID";
+                                text: root.api-id;
+                                enabled: !root.busy;
+                                edited(value) => { root.api-id = value; }
+                            }
+                        }
+                        Rectangle { height: 14px; }
+                        Text {
+                            text: "API HASH";
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        Rectangle { height: 7px; }
+                        Rectangle {
+                            height: 46px;
+                            TextField {
+                                height: 46px;
+                                password: true;
+                                placeholder: "32-character API hash";
+                                text: root.api-hash;
+                                enabled: !root.busy;
+                                edited(value) => { root.api-hash = value; }
+                            }
+                        }
+                        Rectangle { height: 14px; }
+                        PrimaryButton {
+                            label: root.busy ? "Working..." : "Continue";
+                            enabled: !root.busy && root.api-id != "" && root.api-hash != "";
+                            clicked => { root.submit-api(root.api-id, root.api-hash); }
+                        }
+                    }
+
+                    if root.api-ready && !root.need-code && !root.need-password : VerticalLayout {
                         spacing: 0;
                         Text {
                             text: "Phone number";
@@ -567,12 +620,15 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    Rectangle { height: 22px; }
+                    if root.api-ready : VerticalLayout {
+                        spacing: 0;
+                        Rectangle { height: 22px; }
 
-                    QuietButton {
-                        label: "Restore saved session";
-                        enabled: !root.busy;
-                        clicked => { root.check-session(); }
+                        QuietButton {
+                            label: "Restore saved session";
+                            enabled: !root.busy;
+                            clicked => { root.check-session(); }
+                        }
                     }
 
                     if root.error != "" : Rectangle {
