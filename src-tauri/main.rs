@@ -182,6 +182,7 @@ struct ActiveChat {
     client_sequence: u64,
     generation: u64,
     read_outbox_max: i32,
+    previews: HashMap<i32, MediaThumb>,
     history: HistoryWindow,
     drafts: HashMap<(String, String), ComposerState>,
     sending: HashSet<(String, String)>,
@@ -203,6 +204,7 @@ impl ActiveChat {
     fn invalidate(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.read_outbox_max = 0;
+        self.previews.clear();
         self.history = HistoryWindow::default();
         self.attachment = None;
     }
@@ -269,6 +271,7 @@ fn apply_history(ui: &AppWindow, active: &mut ActiveChat, page: MessagePage, mod
         let rows = message_rows(
             active.history.messages.values().cloned().collect(),
             active.read_outbox_max,
+            &active.previews,
         );
         ui.set_history_has_more(active.history.has_more);
         ui.invoke_prepare_message_update(mode);
@@ -503,6 +506,81 @@ fn styled_from_markdown(markdown: &str) -> slint::StyledText {
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(markdown))
 }
 
+// Decoded preview kept as raw RGBA so it stays Send/Sync; the slint::Image is
+// built on the UI thread when rows are constructed.
+#[derive(Clone)]
+struct MediaThumb {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    kind: String,
+}
+
+// Longest side of a stored preview; keeps decoding cheap and memory bounded.
+const THUMB_MAX: u32 = 360;
+
+fn decode_thumbnail(bytes: &[u8], kind: &str) -> Option<MediaThumb> {
+    let image = image::load_from_memory(bytes).ok()?;
+    let thumb = image.thumbnail(THUMB_MAX, THUMB_MAX).to_rgba8();
+    let (width, height) = thumb.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(MediaThumb {
+        rgba: thumb.into_raw(),
+        width,
+        height,
+        kind: kind.to_owned(),
+    })
+}
+
+fn thumb_to_image(thumb: &MediaThumb) -> slint::Image {
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &thumb.rgba,
+        thumb.width,
+        thumb.height,
+    );
+    slint::Image::from_rgba8(buffer)
+}
+
+// Only raster photos get a preview header; documents/videos stay as labels for now.
+fn preview_supported(kind: &str) -> bool {
+    matches!(kind, "photo")
+}
+
+// If the message's media is already cached locally, read and decode a preview.
+async fn cached_media_preview(
+    state: &Arc<TelegramState>,
+    account: &str,
+    chat: &str,
+    message_id: i32,
+) -> Option<MediaThumb> {
+    let media = rustgram::telegram::media_library::get_message_media(
+        native_host::State::new(state),
+        account.to_owned(),
+        chat.to_owned(),
+        message_id,
+    )
+    .await
+    .ok()
+    .flatten()?;
+    if !preview_supported(&media.kind) {
+        return None;
+    }
+    let asset_id = media.asset_id?;
+    let bytes = rustgram::telegram::media_store::read_media_chunk(
+        native_host::State::new(state),
+        account.to_owned(),
+        asset_id,
+        0,
+        512 * 1024,
+    )
+    .await
+    .ok()?;
+    let image = decode_thumbnail(&bytes, &media.kind)?;
+    Some(image)
+}
+
 
 fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<ChatRow> {
     chats
@@ -541,11 +619,13 @@ fn media_label(name: &str) -> &'static str {
 fn message_rows(
     messages: Vec<rustgram::telegram::cache::ConversationMessage>,
     read_outbox_max: i32,
+    previews: &HashMap<i32, MediaThumb>,
 ) -> Vec<MessageRow> {
     let mut previous_day: Option<i64> = None;
     messages
         .into_iter()
         .map(|message| {
+            let preview = previews.get(&message.id);
             let markdown = match (
                 message
                     .document_name
@@ -595,6 +675,9 @@ fn message_rows(
                 day_start,
                 day_label: if day_start { day_label(message.date).into() } else { "".into() },
                 reactions: ModelRc::new(VecModel::from(reactions)),
+                image: preview.map(thumb_to_image).unwrap_or_default(),
+                has_media: preview.is_some(),
+                media_kind: preview.map(|preview| preview.kind.clone()).unwrap_or_default().into(),
             }
         })
         .collect()
@@ -928,6 +1011,23 @@ fn main() -> Result<(), slint::PlatformError> {
         let host = select_host.clone();
         select_runtime.spawn(async move {
             let cached = state.get_messages(&token.account, &token.chat, None).await;
+            // Attach previews for media already cached locally (e.g. previously opened media),
+            // then apply the cached page.
+            let mut cached_previews = Vec::new();
+            let cached_ids: Vec<i32> = match &cached {
+                Ok(page) => page
+                    .messages
+                    .iter()
+                    .filter(|m| m.document_name.is_some())
+                    .map(|m| m.id)
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            for id in cached_ids {
+                if let Some(thumb) = cached_media_preview(&state, &token.account, &token.chat, id).await {
+                    cached_previews.push((id, thumb));
+                }
+            }
             let cached_ui = ui.clone();
             let cached_active = active.clone();
             let cached_token = token.clone();
@@ -935,12 +1035,50 @@ fn main() -> Result<(), slint::PlatformError> {
                 {
                     let Some(ui) = cached_ui.upgrade() else { return; };
                     let Ok(mut active) = cached_active.lock() else { return; };
-                    if active.matches(&cached_token) {
-                        if let Ok(page) = cached { apply_history(&ui, &mut active, page, 1); }
-                    }
+                    if !active.matches(&cached_token) { return; }
+                    for (id, thumb) in cached_previews { active.previews.insert(id, thumb); }
+                    if let Ok(page) = cached { apply_history(&ui, &mut active, page, 1); }
                 }
             });
             let result = state.refresh_messages(&token.account, &token.chat, None, &host).await;
+            // Cache small photos in the background, then decode previews, so the
+            // history stays responsive while media resolves.
+            let result = match result {
+                Ok(page) => {
+                    let cache_ids: Vec<i32> = page
+                        .messages
+                        .iter()
+                        .filter(|m| m.document_name.is_some())
+                        .map(|m| m.id)
+                        .collect();
+                    if !cache_ids.is_empty() {
+                        let cache_account = token.account.clone();
+                        let cache_chat = token.chat.clone();
+                        let cache_state = state.clone();
+                        for id in &cache_ids {
+                            // Respect the account's auto-download policy; a photo that
+                            // exceeds the configured cap stays a label until opened.
+                            let asset = rustgram::telegram::media_library::cache_message_media(
+                                native_host::State::new(&cache_state),
+                                cache_account.clone(),
+                                cache_chat.clone(),
+                                *id,
+                                true,
+                            )
+                            .await;
+                            let _ = asset;
+                        }
+                    }
+                    let mut fresh_previews = Vec::new();
+                    for id in &cache_ids {
+                        if let Some(thumb) = cached_media_preview(&state, &token.account, &token.chat, *id).await {
+                            fresh_previews.push((*id, thumb));
+                        }
+                    }
+                    Ok((page, fresh_previews))
+                }
+                Err(error) => Err(error),
+            };
             let _ = slint::invoke_from_event_loop(move || {
                 {
                     let Some(ui) = ui.upgrade() else { return; };
@@ -948,7 +1086,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     if !active.matches(&token) { return; }
                     ui.set_history_loading(false);
                     match result {
-                        Ok(page) => apply_history(&ui, &mut active, page, 0),
+                        Ok((page, fresh_previews)) => {
+                            for (id, thumb) in fresh_previews { active.previews.insert(id, thumb); }
+                            apply_history(&ui, &mut active, page, 0);
+                        }
                         Err(error) => {
                             // A cached page may be incomplete while offline. Keep a retry
                             // available even when the local cache has no older rows.

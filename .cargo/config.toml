@@ -1,3 +1,9 @@
 [env]
 NTGCALLS_DYLIB = "1"
 NTGCALLS_LIB_DIR = { value = ".ntgcalls/shared/lib", relative = true }
+# Link against a prebuilt OpenSSL 3.6.3 (copied from a successful build) instead
+# of rebuilding it from source, which needs a full Perl that this machine lacks.
+# See README "Build" for how to refresh .openssl.
+OPENSSL_DIR = { value = ".openssl", relative = true }
+OPENSSL_STATIC = "1"
+OPENSSL_NO_VENDOR = "1"

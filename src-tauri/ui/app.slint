@@ -47,6 +47,9 @@ export struct MessageRow {
     day-start: bool,
     day-label: string,
     reactions: [ReactionChip],
+    image: image,
+    has-media: bool,
+    media-kind: string,
 }
 
 export struct FolderRow {
@@ -510,6 +513,7 @@ export component AppWindow inherits Window {
     callback load-older();
     // Call immediately before replacing messages: 0=regular, 1=reset, 2=prepend.
     callback prepare-message-update(int);
+
     prepare-message-update(mode) => {
         root.message-old-height = root.message-content-height;
         root.message-old-y = root.message-scroll-y;
@@ -1166,6 +1170,39 @@ export component AppWindow inherits Window {
                                         y: 9px;
                                         width: parent.width - 26px;
                                         spacing: 4px;
+
+                                        if message.has-media : Rectangle {
+                                            width: parent.width;
+                                            height: 200px;
+                                            border-radius: 9px;
+                                            clip: true;
+                                            background: #0B1220;
+
+                                            Image {
+                                                width: 100%;
+                                                height: 100%;
+                                                source: message.image;
+                                                image-fit: cover;
+                                            }
+
+                                            if message.media-kind == "video" || message.media-kind == "round" : Rectangle {
+                                                width: 44px;
+                                                height: 44px;
+                                                border-radius: 22px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                background: #00000066;
+
+                                                Image {
+                                                    width: 18px;
+                                                    height: 18px;
+                                                    x: (parent.width - self.width) / 2 + 1px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    source: @image-url("icons/play.svg");
+                                                    colorize: #FFFFFF;
+                                                }
+                                            }
+                                        }
 
                                         if message.text != "" : StyledText {
                                             width: parent.width;

@@ -32,6 +32,12 @@ RustGram asks for the API ID and API HASH before the phone number. The credentia
 cargo build --release --manifest-path src-tauri/Cargo.toml
 ```
 
+The `libsqlite3-sys` SQLCipher feature statically links OpenSSL. This repo is configured to use a prebuilt OpenSSL 3.6.3 under `.openssl/` (set via `.cargo/config.toml`), which avoids rebuilding OpenSSL from source — that build needs a full Perl with core modules (e.g. Strawberry Perl) that is not present by default.
+
+- `.openssl/` is git-ignored. If it is missing, one of:
+  - copy a static OpenSSL install (with `lib/libssl.lib` and `lib/libcrypto.lib`) into `.openssl/`, or
+  - install Strawberry Perl and delete the `OPENSSL_*` entries from `.cargo/config.toml` to rebuild from source.
+
 ## Migration status
 
 The application shell is now native Rust/Slint; Tauri, WebView2, React, TypeScript, and Vite have been removed from the build.
@@ -42,6 +48,7 @@ Implemented in the native shell:
 - Phone/code/two-step login and saved-session checks.
 - Chat list with local folder tabs, message history loading, text message sending, single-file attachments, replies, edits, deletion, and global message search.
 - Rich message rendering: Telegram formatting entities (bold, italic, underline, strikethrough, code, pre, links) rendered with Slint's native `StyledText` — no webview — plus date separators, reaction chips, outgoing delivery checks, and live typing/connection state.
+- Photo thumbnails in message bubbles: cached photos are read from the encrypted store, decoded, downscaled (360px) and rendered natively through `slint::Image`.
 - Older-history loading through a load/retry control; live refreshes retain loaded history. Scroll updates follow the bottom only when already near it and preserve position when older messages are prepended.
 - Conversation-scoped async results and in-memory composer recovery across chat switches. Failed sends retain text, reply/edit context, and staged attachment; composer drafts are not yet restored across app restarts.
 - ntgcalls dynamic loading for the call backend.
