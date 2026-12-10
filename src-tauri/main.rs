@@ -480,7 +480,17 @@ fn main() -> Result<(), slint::PlatformError> {
                 Ok(chats) => chats,
                 Err(_) => continue,
             };
-            let messages = if let Some(chat) = selected_chat {
+            let rows = chat_rows(chats);
+            let selected_index = selected_chat
+                .as_ref()
+                .and_then(|id| rows.iter().position(|chat| chat.id.as_str() == id));
+            if selected_chat.is_some() && selected_index.is_none() {
+                if let Ok(mut active) = live_active.lock() {
+                    active.chat = None;
+                }
+            }
+            let messages = if let Some(index) = selected_index {
+                let chat = rows[index].id.to_string();
                 live_state
                     .get_messages(&account, &chat, None)
                     .await
@@ -489,11 +499,20 @@ fn main() -> Result<(), slint::PlatformError> {
             } else {
                 None
             };
-            let rows = chat_rows(chats);
             let ui = live_ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     ui.set_chats(ModelRc::new(VecModel::from(rows)));
+                    match selected_index {
+                        Some(index) => ui.set_selected_chat(index as i32),
+                        None => {
+                            ui.set_selected_chat(-1);
+                            ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+                            ui.set_chat_title("Select a conversation".into());
+                            ui.set_chat_kind("".into());
+                            ui.set_chat_initials("".into());
+                        }
+                    }
                     if let Some(messages) = messages {
                         ui.set_messages(ModelRc::new(VecModel::from(messages)));
                     }
