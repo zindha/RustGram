@@ -1171,7 +1171,14 @@ export component AppWindow inherits Window {
                                         width: parent.width - 26px;
                                         spacing: 4px;
 
-                                        if message.has-media : Rectangle {
+                                        if message.has-media && message.media-kind == "sticker" : Image {
+                                            width: min(160px, parent.width);
+                                            height: min(160px, parent.width);
+                                            source: message.image;
+                                            image-fit: contain;
+                                        }
+
+                                        if message.has-media && message.media-kind != "sticker" : Rectangle {
                                             width: parent.width;
                                             height: 200px;
                                             border-radius: 9px;

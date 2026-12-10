@@ -520,6 +520,8 @@ struct MediaThumb {
 const THUMB_MAX: u32 = 360;
 
 fn decode_thumbnail(bytes: &[u8], kind: &str) -> Option<MediaThumb> {
+    // `load_from_memory` decodes the first frame of animated GIF/WebP, which is
+    // exactly what we want for a static preview.
     let image = image::load_from_memory(bytes).ok()?;
     let thumb = image.thumbnail(THUMB_MAX, THUMB_MAX).to_rgba8();
     let (width, height) = thumb.dimensions();
@@ -530,7 +532,7 @@ fn decode_thumbnail(bytes: &[u8], kind: &str) -> Option<MediaThumb> {
         rgba: thumb.into_raw(),
         width,
         height,
-        kind: kind.to_owned(),
+        kind: effective_kind(kind, bytes),
     })
 }
 
@@ -543,19 +545,36 @@ fn thumb_to_image(thumb: &MediaThumb) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-// Only raster photos get a preview header; documents/videos stay as labels for now.
+// A Telegram animation that is really a static WebP is a sticker; render it
+// without the video play badge.
+fn effective_kind(kind: &str, bytes: &[u8]) -> String {
+    if kind == "animation" && image::guess_format(bytes).ok() == Some(image::ImageFormat::WebP) {
+        "sticker".to_owned()
+    } else {
+        kind.to_owned()
+    }
+}
+
+// Which media types can be decoded from their cached bytes into a preview.
 fn preview_supported(kind: &str) -> bool {
-    matches!(kind, "photo")
+    matches!(kind, "photo" | "sticker" | "animation")
+}
+
+// Stickers and video notes have no file name but still carry cached media, so
+// the row pipeline keys off has_document rather than document_name.
+fn has_previewable_media(message: &rustgram::telegram::cache::ConversationMessage) -> bool {
+    message.has_document || message.document_name.is_some()
 }
 
 // If the message's media is already cached locally, read and decode a preview.
+// This uses the local-only metadata path so it never triggers a network fetch.
 async fn cached_media_preview(
     state: &Arc<TelegramState>,
     account: &str,
     chat: &str,
     message_id: i32,
 ) -> Option<MediaThumb> {
-    let media = rustgram::telegram::media_library::get_message_media(
+    let media = rustgram::telegram::media_library::get_cached_message_media(
         native_host::State::new(state),
         account.to_owned(),
         chat.to_owned(),
@@ -1018,7 +1037,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 Ok(page) => page
                     .messages
                     .iter()
-                    .filter(|m| m.document_name.is_some())
+                    .filter(|m| has_previewable_media(m))
                     .map(|m| m.id)
                     .collect(),
                 Err(_) => Vec::new(),
@@ -1048,7 +1067,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let cache_ids: Vec<i32> = page
                         .messages
                         .iter()
-                        .filter(|m| m.document_name.is_some())
+                        .filter(|m| has_previewable_media(m))
                         .map(|m| m.id)
                         .collect();
                     if !cache_ids.is_empty() {
@@ -1056,9 +1075,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         let cache_chat = token.chat.clone();
                         let cache_state = state.clone();
                         for id in &cache_ids {
-                            // Respect the account's auto-download policy; a photo that
-                            // exceeds the configured cap stays a label until opened.
-                            let asset = rustgram::telegram::media_library::cache_message_media(
+                            // Cache stickers regardless of the photo auto-download
+                            // policy (they are small and essential to rendering);
+                            // photos still pass through the policy check.
+                            let _ = rustgram::telegram::media_library::cache_message_media(
                                 native_host::State::new(&cache_state),
                                 cache_account.clone(),
                                 cache_chat.clone(),
@@ -1066,7 +1086,6 @@ fn main() -> Result<(), slint::PlatformError> {
                                 true,
                             )
                             .await;
-                            let _ = asset;
                         }
                     }
                     let mut fresh_previews = Vec::new();

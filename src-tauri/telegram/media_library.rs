@@ -355,6 +355,19 @@ impl TelegramState {
         Ok(())
     }
 
+    async fn cached_media_metadata(
+        &self,
+        account: &str,
+        chat: &str,
+        id: i32,
+    ) -> Result<Option<MessageMedia>, String> {
+        self.require_cached_account(account).await?;
+        validate_cursor(Some(id))?;
+        validate_chat_id(chat).map_err(|e| e.message)?;
+        let observed = self.library_snapshot(account).await?;
+        self.cached_message_media(account, chat, id, observed).await
+    }
+
     async fn cached_message_media(
         &self,
         account: &str,
@@ -1357,6 +1370,18 @@ pub async fn get_message_media(
 ) -> Result<Option<MessageMedia>, String> {
     state
         .message_media_metadata(&account_id, &chat_id, message_id)
+        .await
+}
+
+#[native_host::command]
+pub async fn get_cached_message_media(
+    state: State<'_, Arc<TelegramState>>,
+    account_id: String,
+    chat_id: String,
+    message_id: i32,
+) -> Result<Option<MessageMedia>, String> {
+    state
+        .cached_media_metadata(&account_id, &chat_id, message_id)
         .await
 }
 
