@@ -60,6 +60,7 @@ component Avatar inherits Rectangle {
         font-size: root.size * 0.34;
         font-weight: 600;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -110,6 +111,7 @@ component PrimaryButton inherits Rectangle {
         font-size: 14px;
         font-weight: 600;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     touch := TouchArea {
@@ -137,6 +139,7 @@ component QuietButton inherits Rectangle {
         font-size: 13px;
         font-weight: 600;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     touch := TouchArea {
@@ -191,6 +194,7 @@ component TextField inherits Rectangle {
         color: Theme.faint;
         font-family: Theme.font;
         font-size: 14px;
+        vertical-alignment: center;
         accessible-role: none;
     }
 }
@@ -267,6 +271,7 @@ component ChatListItem inherits Rectangle {
             font-size: 10.5px;
             font-weight: 700;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 
@@ -406,6 +411,7 @@ export component AppWindow inherits Window {
                             font-size: 20px;
                             font-weight: 700;
                             horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
                     Text {
@@ -414,6 +420,7 @@ export component AppWindow inherits Window {
                         font-family: Theme.font;
                         font-size: 17px;
                         font-weight: 600;
+                        vertical-alignment: center;
                     }
                 }
 
@@ -956,6 +963,7 @@ export component AppWindow inherits Window {
                         padding-left: 18px;
                         padding-right: 18px;
                         spacing: 10px;
+                        cross-axis-alignment: center;
 
                         IconButton {
                             icon: @image-url("icons/attach.svg");
