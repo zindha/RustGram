@@ -19,6 +19,7 @@ slint-build = "1"
 native-host = { path = "../native/native-host" }
 slint = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+animato = "1.7.4"
 getrandom = "0.3"
 tempfile = "3.27"
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "derive", "migrate"] }

@@ -207,6 +207,100 @@ dependencies = [
 ]
 
 [[package]]
+name = "animato"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb1b7b1d0cbe04047189cc869c68d6daacf24e131b36cd935afb4c6750eb6eff"
+dependencies = [
+ "animato-color",
+ "animato-core",
+ "animato-driver",
+ "animato-path",
+ "animato-physics",
+ "animato-spring",
+ "animato-timeline",
+ "animato-tween",
+ "palette",
+]
+
+[[package]]
+name = "animato-color"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49d3681e862528572f92990142e89f2e9e0b94c0f68d8f5f314bfd5e3cd10b66"
+dependencies = [
+ "animato-core",
+ "palette",
+]
+
+[[package]]
+name = "animato-core"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12df2189e4380907bd2cfeee5a892fde730bbe0360e82bee91c7b079744bdb3d"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "animato-driver"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0468a3de2bea967d2a0eb31a9ba2f9c6d09d563f05e737a6b41c0e2f27fc48a"
+dependencies = [
+ "animato-core",
+]
+
+[[package]]
+name = "animato-path"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0d799e80c848ab62a72e480a4934b53d0188a134372469be52210be51e635dc"
+dependencies = [
+ "animato-core",
+ "animato-tween",
+ "libm",
+]
+
+[[package]]
+name = "animato-physics"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "150618a8db194f3fe16edd426308dc199fc449472a34b92ddc66c6577a1bb45a"
+dependencies = [
+ "animato-core",
+ "libm",
+]
+
+[[package]]
+name = "animato-spring"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c58fe826e0c78c33ef3810b6da8b5c51c7b0cdf78654cc45c6c86c05cb38cbea"
+dependencies = [
+ "animato-core",
+]
+
+[[package]]
+name = "animato-timeline"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d356b16c2c1c5e5bd7ee08a68d90a089c5d5e5366de44025b68386ebeec157b7"
+dependencies = [
+ "animato-core",
+ "animato-tween",
+]
+
+[[package]]
+name = "animato-tween"
+version = "1.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2267ec940d384e87cb714d51de076250a8ba1904d834a122722b7a3c1a42ef99"
+dependencies = [
+ "animato-core",
+]
+
+[[package]]
 name = "annotate-snippets"
 version = "0.12.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -222,6 +316,15 @@ name = "anstyle"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+
+[[package]]
+name = "approx"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "arboard"
@@ -3630,6 +3733,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "palette"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ddeed8580d347d2abf3dcf06a5f0b3dc020258338526b277847cd4248a70fc64"
+dependencies = [
+ "approx",
+ "libm",
+ "palette_derive",
+ "palette_math",
+]
+
+[[package]]
+name = "palette_derive"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88537020289b719d81be994ccf1bbf4990f477e2f69ee52fe3e45f43a02e56be"
+dependencies = [
+ "by_address",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "palette_math"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e6eb142958d64335fb0e345c5b9ead2ecd6fc438c307e9d7d3c4fd428dbaf12"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4269,6 +4405,7 @@ dependencies = [
 name = "rustgram"
 version = "0.1.0"
 dependencies = [
+ "animato",
  "base64 0.22.1",
  "chrono",
  "getrandom 0.3.4",

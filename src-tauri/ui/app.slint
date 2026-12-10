@@ -75,6 +75,7 @@ component IconButton inherits Rectangle {
     height: control-size;
     border-radius: 10px;
     background: touch.has-hover ? #E9EEF5 : (root.active ? #E9EEF5 : transparent);
+    animate background { duration: 130ms; }
 
     Image {
         width: 19px;
@@ -100,6 +101,7 @@ component PrimaryButton inherits Rectangle {
     height: 46px;
     border-radius: 12px;
     background: !root.enabled ? #E2E8F0 : (touch.has-hover ? Theme.accent-strong : Theme.accent);
+    animate background { duration: 150ms; }
 
     Text {
         text: root.label;
@@ -125,6 +127,7 @@ component QuietButton inherits Rectangle {
     height: 40px;
     border-radius: 10px;
     background: touch.has-hover ? #F1F5F9 : transparent;
+    animate background { duration: 130ms; }
 
     Text {
         text: root.label;
@@ -160,6 +163,7 @@ component TextField inherits Rectangle {
     background: root.flat ? transparent : #FFFFFF;
     border-width: root.flat ? 0px : 1px;
     border-color: input.has-focus ? Theme.accent : Theme.line;
+    animate border-color { duration: 120ms; }
 
     input := TextInput {
         x: root.flat ? 0px : 14px;
@@ -203,6 +207,7 @@ component ChatListItem inherits Rectangle {
     height: 76px;
     border-radius: 12px;
     background: root.selected ? Theme.accent-soft : (touch.has-hover ? #F1F5F9 : transparent);
+    animate background { duration: 140ms; }
 
     Avatar {
         x: 12px;
@@ -279,6 +284,7 @@ component SearchResultItem inherits Rectangle {
     height: 64px;
     border-radius: 10px;
     background: touch.has-hover ? #F1F5F9 : transparent;
+    animate background { duration: 130ms; }
 
     Text {
         x: 10px;
@@ -335,6 +341,7 @@ export component AppWindow inherits Window {
     in-out property <bool> need-code: false;
     in-out property <bool> need-password: false;
     in-out property <bool> signed-in: false;
+    in-out property <float> reveal: 1.0;
     in-out property <[ChatRow]> chats;
     in-out property <[MessageRow]> messages;
     in-out property <int> selected-chat: -1;
@@ -555,6 +562,7 @@ export component AppWindow inherits Window {
     }
 
     if root.signed-in : HorizontalLayout {
+        opacity: root.reveal;
         Rectangle {
             width: 340px;
             background: Theme.sidebar;
@@ -824,6 +832,7 @@ export component AppWindow inherits Window {
                             background: #F1F5F9;
                             border-width: 1px;
                             border-color: composer.has-focus ? Theme.accent : #E8EDF4;
+                            animate border-color { duration: 120ms; }
 
                             composer := TextField {
                                 x: 16px;
@@ -844,6 +853,7 @@ export component AppWindow inherits Window {
                             height: 46px;
                             border-radius: 15px;
                             background: (root.draft != "" && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : #CBD5E1;
+                            animate background { duration: 150ms; }
 
                             Image {
                                 width: 20px;

@@ -7,7 +7,35 @@ use rustgram::local_data;
 use rustgram::telegram::{
     ApiError, LoginRequest, LoginResponse, LoginStatus, SecretString, TelegramState,
 };
+use animato::{Easing, Tween, Update};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+
+fn start_reveal(ui: slint::Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        let mut tween = Tween::new(0.0_f32, 1.0)
+            .duration(0.45)
+            .easing(Easing::EaseOutCubic)
+            .build();
+        loop {
+            tween.update(1.0 / 60.0);
+            let value = tween.value().clamp(0.0, 1.0);
+            let ui = ui.clone();
+            if slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_reveal(value);
+                }
+            })
+            .is_err()
+            {
+                break;
+            }
+            if tween.is_complete() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    });
+}
 
 fn initials(title: &str) -> String {
     title
@@ -167,6 +195,7 @@ async fn load_messages(
 }
 
 fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat) {
+    let reveal = !ui.get_signed_in();
     let retained = active
         .lock()
         .ok()
@@ -194,6 +223,10 @@ fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &Sha
     if let Ok(mut state) = active.lock() {
         state.account = Some(account);
         state.chat = kept;
+    }
+    if reveal {
+        ui.set_reveal(0.0);
+        start_reveal(ui.as_weak());
     }
 }
 
