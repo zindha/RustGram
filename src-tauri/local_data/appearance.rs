@@ -4,7 +4,6 @@ use std::path::Path;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
-use native_host::Manager;
 use zeroize::Zeroizing;
 
 use super::key::{protect, unprotect};
@@ -94,6 +93,7 @@ impl AppearanceSettings {
     }
 }
 
+#[derive(Clone)]
 pub struct AppearanceState {
     pool: SqlitePool,
 }
@@ -253,16 +253,6 @@ pub async fn import_theme_link(
 ) -> Result<AppearanceSettings, String> {
     let settings = parse_theme_link(&link)?;
     state.set(settings).await
-}
-
-#[native_host::command]
-pub fn set_app_icon(window: native_host::Window, pack: String) -> Result<(), String> {
-    super::appearance_icons::apply(window.app_handle(), &pack)
-}
-
-#[native_host::command]
-pub fn update_app_shortcut(window: native_host::Window, pack: String) -> Result<(), String> {
-    super::appearance_icons::install_shortcut(window.app_handle(), &pack)
 }
 
 #[cfg(test)]

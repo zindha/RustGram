@@ -1,0 +1,43 @@
+use super::*;
+
+fn same(color: slint::Color, r: u8, g: u8, b: u8) -> bool {
+    color == slint::Color::from_rgb_u8(r, g, b)
+}
+
+#[test]
+fn light_and_dark_select_distinct_palettes() {
+    let light = palette_for("light", "blue");
+    let dark = palette_for("dark", "blue");
+    assert!(same(light.surface, 255, 255, 255));
+    assert!(same(light.ink, 11, 18, 32));
+    assert!(same(dark.canvas, 15, 23, 42));
+    // Dark mode inverts ink toward light and canvas toward dark.
+    assert!(dark.ink != light.ink);
+    assert!(dark.canvas != light.canvas);
+    // An unknown theme string falls back to light, not a panic.
+    let unknown = palette_for("neon", "blue");
+    assert!(same(unknown.surface, 255, 255, 255));
+}
+
+#[test]
+fn accent_changes_accent_color_only() {
+    let blue = palette_for("light", "blue");
+    let teal = palette_for("light", "teal");
+    assert!(same(blue.accent, 37, 99, 235));
+    assert!(same(teal.accent, 13, 148, 136));
+    // Non-accent tokens are unaffected by the accent choice.
+    assert!(blue.surface == teal.surface && blue.ink == teal.ink);
+}
+
+#[test]
+fn font_and_scale_are_clamped_and_mapped() {
+    assert_eq!(font_family("serif"), "Georgia");
+    assert_eq!(font_family("mono"), "Cascadia Mono");
+    assert_eq!(font_family("system"), "Segoe UI Variable Text");
+    // Scale is clamped to 0.8..1.4 in apply_appearance; verify the mapping math.
+    let scale = |percent: i64| (percent as f32 / 100.0).clamp(0.8, 1.4);
+    assert_eq!(scale(80), 0.8);
+    assert_eq!(scale(100), 1.0);
+    assert_eq!(scale(200), 1.4);
+    assert_eq!(scale(10), 0.8);
+}

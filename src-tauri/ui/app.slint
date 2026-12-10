@@ -1,19 +1,23 @@
 import { ScrollView } from "std-widgets.slint";
 
-global Theme {
-    out property <color> ink: #0B1220;
-    out property <color> body: #334155;
-    out property <color> muted: #64748B;
-    out property <color> faint: #94A3B8;
-    out property <color> line: #E2E8F0;
-    out property <color> canvas: #F1F5F9;
-    out property <color> surface: #FFFFFF;
-    out property <color> sidebar: #F8FAFC;
-    out property <color> accent: #2563EB;
-    out property <color> accent-strong: #1D4ED8;
-    out property <color> accent-soft: #E8EEFC;
-    out property <color> danger: #B42318;
-    out property <string> font: "Segoe UI Variable Text";
+export global Theme {
+    in-out property <color> ink: #0B1220;
+    in-out property <color> body: #334155;
+    in-out property <color> muted: #64748B;
+    in-out property <color> faint: #94A3B8;
+    in-out property <color> line: #E2E8F0;
+    in-out property <color> canvas: #F1F5F9;
+    in-out property <color> surface: #FFFFFF;
+    in-out property <color> sidebar: #F8FAFC;
+    in-out property <color> accent: #2563EB;
+    in-out property <color> accent-strong: #1D4ED8;
+    in-out property <color> accent-soft: #E8EEFC;
+    in-out property <color> danger: #B42318;
+    in-out property <color> bubble-in: #FFFFFF;
+    in-out property <color> hover: #F1F5F9;
+    in-out property <color> selection: #F1F5F9;
+    in-out property <string> font: "Segoe UI Variable Text";
+    in-out property <float> scale: 1.0;
 }
 
 export struct ChatRow {
@@ -97,7 +101,7 @@ component IconButton inherits Rectangle {
     width: control-size;
     height: control-size;
     border-radius: 10px;
-    background: touch.has-hover ? #E9EEF5 : (root.active ? #E9EEF5 : transparent);
+    background: touch.has-hover ? Theme.hover : (root.active ? Theme.hover : transparent);
     animate background { duration: 130ms; }
 
     Image {
@@ -123,14 +127,14 @@ component PrimaryButton inherits Rectangle {
 
     height: 46px;
     border-radius: 12px;
-    background: !root.enabled ? #E2E8F0 : (touch.has-hover ? Theme.accent-strong : Theme.accent);
+    background: !root.enabled ? Theme.line : (touch.has-hover ? Theme.accent-strong : Theme.accent);
     animate background { duration: 150ms; }
 
     Text {
         text: root.label;
         color: root.enabled ? #FFFFFF : #64748B;
         font-family: Theme.font;
-        font-size: 14px;
+        font-size: 14px * Theme.scale;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -151,14 +155,14 @@ component QuietButton inherits Rectangle {
 
     height: 40px;
     border-radius: 10px;
-    background: touch.has-hover ? #F1F5F9 : transparent;
+    background: touch.has-hover ? Theme.hover : transparent;
     animate background { duration: 130ms; }
 
     Text {
         text: root.label;
         color: root.enabled ? root.tint : Theme.faint;
         font-family: Theme.font;
-        font-size: 13px;
+        font-size: 13px * Theme.scale;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -186,7 +190,7 @@ component TextField inherits Rectangle {
     min-height: field-height;
     vertical-stretch: 0;
     border-radius: 12px;
-    background: root.flat ? transparent : #FFFFFF;
+    background: root.flat ? transparent : Theme.surface;
     border-width: root.flat ? 0px : 1px;
     border-color: input.has-focus ? Theme.accent : Theme.line;
     animate border-color { duration: 120ms; }
@@ -199,7 +203,7 @@ component TextField inherits Rectangle {
         text <=> root.text;
         single-line: true;
         font-family: Theme.font;
-        font-size: 14px;
+        font-size: 14px * Theme.scale;
         color: Theme.ink;
         input-type: root.password ? InputType.password : InputType.text;
         enabled: root.enabled;
@@ -216,7 +220,7 @@ component TextField inherits Rectangle {
         text: root.placeholder;
         color: Theme.faint;
         font-family: Theme.font;
-        font-size: 14px;
+        font-size: 14px * Theme.scale;
         vertical-alignment: center;
         accessible-role: none;
     }
@@ -234,7 +238,7 @@ component ChatListItem inherits Rectangle {
 
     height: 76px;
     border-radius: 12px;
-    background: root.selected ? Theme.accent-soft : (touch.has-hover ? #F1F5F9 : transparent);
+    background: root.selected ? Theme.accent-soft : (touch.has-hover ? Theme.hover : transparent);
     animate background { duration: 140ms; }
 
     Avatar {
@@ -252,7 +256,7 @@ component ChatListItem inherits Rectangle {
         text: root.title;
         color: Theme.ink;
         font-family: Theme.font;
-        font-size: 14px;
+        font-size: 14px * Theme.scale;
         font-weight: 600;
         overflow: elide;
     }
@@ -264,7 +268,7 @@ component ChatListItem inherits Rectangle {
         text: root.preview;
         color: Theme.muted;
         font-family: Theme.font;
-        font-size: 12.5px;
+        font-size: 12.5px * Theme.scale;
         overflow: elide;
     }
 
@@ -275,7 +279,7 @@ component ChatListItem inherits Rectangle {
         text: root.time;
         color: Theme.faint;
         font-family: Theme.font;
-        font-size: 11px;
+        font-size: 11px * Theme.scale;
         horizontal-alignment: right;
     }
 
@@ -291,7 +295,7 @@ component ChatListItem inherits Rectangle {
             text: root.unread > 99 ? "99+" : root.unread;
             color: #FFFFFF;
             font-family: Theme.font;
-            font-size: 10.5px;
+            font-size: 10.5px * Theme.scale;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -312,7 +316,7 @@ component SearchResultItem inherits Rectangle {
 
     height: 64px;
     border-radius: 10px;
-    background: touch.has-hover ? #F1F5F9 : transparent;
+    background: touch.has-hover ? Theme.hover : transparent;
     animate background { duration: 130ms; }
 
     Text {
@@ -322,7 +326,7 @@ component SearchResultItem inherits Rectangle {
         text: root.title;
         color: Theme.ink;
         font-family: Theme.font;
-        font-size: 13px;
+        font-size: 13px * Theme.scale;
         font-weight: 600;
         overflow: elide;
     }
@@ -334,7 +338,7 @@ component SearchResultItem inherits Rectangle {
         text: root.text;
         color: Theme.muted;
         font-family: Theme.font;
-        font-size: 12px;
+        font-size: 12px * Theme.scale;
         overflow: elide;
     }
 
@@ -345,7 +349,7 @@ component SearchResultItem inherits Rectangle {
         text: root.time;
         color: Theme.faint;
         font-family: Theme.font;
-        font-size: 10.5px;
+        font-size: 10.5px * Theme.scale;
         horizontal-alignment: right;
     }
 
@@ -363,14 +367,14 @@ component FolderTab inherits Rectangle {
     height: 30px;
     width: tab-text.preferred-width + 14px;
     border-radius: 9px;
-    background: root.selected ? Theme.accent-soft : (touch.has-hover ? #EEF2F7 : transparent);
+    background: root.selected ? Theme.accent-soft : (touch.has-hover ? Theme.hover : transparent);
     animate background { duration: 120ms; }
 
     tab-text := Text {
         text: root.title;
         color: root.selected ? Theme.accent-strong : Theme.muted;
         font-family: Theme.font;
-        font-size: 11.5px;
+        font-size: 11.5px * Theme.scale;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -379,6 +383,55 @@ component FolderTab inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+// Light/dark toggle plus accent swatches, backed by the persisted appearance.
+component OptionsBar inherits Rectangle {
+    in property <string> theme-mode: "light";
+    in property <string> accent-name: "blue";
+    callback toggle-theme;
+    callback pick-accent(string);
+
+    height: 30px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+            background: touch.has-hover ? Theme.hover : transparent;
+
+            Text {
+                text: root.theme-mode == "dark" ? "☾" : "☀";
+                color: Theme.muted;
+                font-size: 16px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggle-theme(); }
+            }
+        }
+
+        for accent in ["blue", "teal", "rose", "amber"] : Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: root.accent-name == accent ? 2px : 0px;
+            border-color: Theme.ink;
+            background: accent == "blue" ? #2563EB : accent == "teal" ? #0D9488 : accent == "rose" ? #E11D48 : #D97706;
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.pick-accent(accent); }
+            }
+        }
     }
 }
 
@@ -401,13 +454,13 @@ component DaySeparator inherits Rectangle {
         y: 3px;
         x: (parent.width - self.width) / 2;
         border-radius: 11px;
-        background: #E3E8EF;
+        background: Theme.line;
 
         time-text := Text {
             text: root.label;
             color: Theme.muted;
             font-family: Theme.font;
-            font-size: 11px;
+            font-size: 11px * Theme.scale;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -472,6 +525,8 @@ export component AppWindow inherits Window {
     in-out property <bool> need-password: false;
     in-out property <bool> signed-in: false;
     in-out property <float> reveal: 1.0;
+    in-out property <string> theme-mode: "light";
+    in-out property <string> accent-name: "blue";
     in-out property <[ChatRow]> chats;
     in-out property <[MessageRow]> messages;
     in-out property <int> selected-chat: -1;
@@ -592,6 +647,10 @@ export component AppWindow inherits Window {
     callback cancel-compose();
     callback attach-file();
     callback remove-attachment();
+    callback apply-theme(string, string);
+
+    // Scale a base font size by the persisted interface scale.
+    function fs(base: length) -> length { return base * Theme.scale; }
 
     if !root.signed-in : HorizontalLayout {
         Rectangle {
@@ -615,7 +674,7 @@ export component AppWindow inherits Window {
                             text: "R";
                             color: #FFFFFF;
                             font-family: Theme.font;
-                            font-size: 20px;
+                            font-size: root.fs(20px);
                             font-weight: 700;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -625,7 +684,7 @@ export component AppWindow inherits Window {
                         text: "RustGram";
                         color: #FFFFFF;
                         font-family: Theme.font;
-                        font-size: 17px;
+                        font-size: root.fs(17px);
                         font-weight: 600;
                         vertical-alignment: center;
                     }
@@ -639,7 +698,7 @@ export component AppWindow inherits Window {
                         text: "Conversation,\nwithout the noise.";
                         color: #FFFFFF;
                         font-family: Theme.font;
-                        font-size: 38px;
+                        font-size: root.fs(38px);
                         font-weight: 700;
                         wrap: word-wrap;
                     }
@@ -647,7 +706,7 @@ export component AppWindow inherits Window {
                         text: "A private desktop client built in Rust. Your messages, media, and keys stay on this machine.";
                         color: #A8B6CC;
                         font-family: Theme.font;
-                        font-size: 15px;
+                        font-size: root.fs(15px);
                         wrap: word-wrap;
                     }
                 }
@@ -656,13 +715,13 @@ export component AppWindow inherits Window {
                     text: "End-to-end transport · SQLCipher storage · No webview";
                     color: #6F829C;
                     font-family: Theme.font;
-                    font-size: 11.5px;
+                    font-size: root.fs(11.5px);
                 }
             }
         }
 
         Rectangle {
-            background: #FFFFFF;
+            background: Theme.surface;
 
             HorizontalLayout {
                 alignment: center;
@@ -677,14 +736,14 @@ export component AppWindow inherits Window {
                         text: "Welcome back";
                         color: Theme.ink;
                         font-family: Theme.font;
-                        font-size: 28px;
+                        font-size: root.fs(28px);
                         font-weight: 700;
                     }
                     Text {
                         text: root.status;
                         color: Theme.muted;
                         font-family: Theme.font;
-                        font-size: 13.5px;
+                        font-size: root.fs(13.5px);
                         wrap: word-wrap;
                     }
                     Rectangle { height: 26px; }
@@ -695,7 +754,7 @@ export component AppWindow inherits Window {
                             text: "API ID";
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12px;
+                            font-size: root.fs(12px);
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
@@ -714,7 +773,7 @@ export component AppWindow inherits Window {
                             text: "API HASH";
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12px;
+                            font-size: root.fs(12px);
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
@@ -743,7 +802,7 @@ export component AppWindow inherits Window {
                             text: "Phone number";
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12px;
+                            font-size: root.fs(12px);
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
@@ -771,7 +830,7 @@ export component AppWindow inherits Window {
                             text: "Verification";
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12px;
+                            font-size: root.fs(12px);
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
@@ -799,7 +858,7 @@ export component AppWindow inherits Window {
                             text: "Two-step password";
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12px;
+                            font-size: root.fs(12px);
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
@@ -836,9 +895,9 @@ export component AppWindow inherits Window {
                     if root.error != "" : Rectangle {
                         height: error-text.preferred-height + 22px;
                         border-radius: 10px;
-                        background: #FFF4F2;
+                        background: Theme.surface;
                         border-width: 1px;
-                        border-color: #F7D4CE;
+                        border-color: Theme.danger;
 
                         error-text := Text {
                             x: 14px;
@@ -847,7 +906,7 @@ export component AppWindow inherits Window {
                             text: root.error;
                             color: Theme.danger;
                             font-family: Theme.font;
-                            font-size: 12.5px;
+                            font-size: root.fs(12.5px);
                             wrap: word-wrap;
                         }
                     }
@@ -876,7 +935,7 @@ export component AppWindow inherits Window {
                         text: "Messages";
                         color: Theme.ink;
                         font-family: Theme.font;
-                        font-size: 23px;
+                        font-size: root.fs(23px);
                         font-weight: 700;
                         horizontal-stretch: 1;
                     }
@@ -895,7 +954,20 @@ export component AppWindow inherits Window {
                         clicked => { root.select-folder(folder.index); }
                     }
                 }
-                Rectangle { height: 12px; }
+                Rectangle { height: 10px; }
+                OptionsBar {
+                    theme-mode: root.theme-mode;
+                    accent-name: root.accent-name;
+                    toggle-theme => {
+                        root.theme-mode = root.theme-mode == "dark" ? "light" : "dark";
+                        root.apply-theme(root.theme-mode, root.accent-name);
+                    }
+                    pick-accent(name) => {
+                        root.accent-name = name;
+                        root.apply-theme(root.theme-mode, name);
+                    }
+                }
+                Rectangle { height: 10px; }
                 HorizontalLayout {
                     spacing: 6px;
                     cross-axis-alignment: center;
@@ -930,7 +1002,7 @@ export component AppWindow inherits Window {
                             text: "Search results";
                             color: Theme.faint;
                             font-family: Theme.font;
-                            font-size: 11px;
+                            font-size: root.fs(11px);
                             font-weight: 600;
                             horizontal-stretch: 1;
                         }
@@ -948,7 +1020,7 @@ export component AppWindow inherits Window {
                                 text: "No matching messages";
                                 color: Theme.muted;
                                 font-family: Theme.font;
-                                font-size: 12px;
+                                font-size: root.fs(12px);
                             }
                             for result in root.search-results : SearchResultItem {
                                 title: result.title;
@@ -967,7 +1039,7 @@ export component AppWindow inherits Window {
                         text: "Recent conversations";
                         color: Theme.faint;
                         font-family: Theme.font;
-                        font-size: 11px;
+                        font-size: root.fs(11px);
                         font-weight: 600;
                     }
                     ScrollView {
@@ -1021,7 +1093,7 @@ export component AppWindow inherits Window {
                                 text: root.chat-title;
                                 color: Theme.ink;
                                 font-family: Theme.font;
-                                font-size: 15.5px;
+                                font-size: root.fs(15.5px);
                                 font-weight: 600;
                                 overflow: elide;
                             }
@@ -1032,7 +1104,7 @@ export component AppWindow inherits Window {
                                     text: root.typing ? "typing" : (root.selected-chat >= 0 ? root.subtitle : "Choose a chat from the list");
                                     color: root.typing ? Theme.accent : Theme.muted;
                                     font-family: Theme.font;
-                                    font-size: 12px;
+                                    font-size: root.fs(12px);
                                     vertical-alignment: center;
                                 }
                                 if root.typing : TypingDots {
@@ -1088,7 +1160,7 @@ export component AppWindow inherits Window {
                             text: "Select a conversation";
                             color: Theme.ink;
                             font-family: Theme.font;
-                            font-size: 16px;
+                            font-size: root.fs(16px);
                             font-weight: 600;
                             horizontal-alignment: center;
                         }
@@ -1096,7 +1168,7 @@ export component AppWindow inherits Window {
                             text: "Your messages are decrypted locally and never touch a browser engine.";
                             color: Theme.muted;
                             font-family: Theme.font;
-                            font-size: 12.5px;
+                            font-size: root.fs(12.5px);
                             horizontal-alignment: center;
                             width: 320px;
                             wrap: word-wrap;
@@ -1183,7 +1255,7 @@ export component AppWindow inherits Window {
                                             height: 200px;
                                             border-radius: 9px;
                                             clip: true;
-                                            background: #0B1220;
+                                            background: Theme.surface;
 
                                             Image {
                                                 width: 100%;
@@ -1216,7 +1288,7 @@ export component AppWindow inherits Window {
                                             text: message.styled;
                                             default-color: message.outgoing ? #FFFFFF : Theme.ink;
                                             default-font-family: Theme.font;
-                                            default-font-size: 14px;
+                                            default-font-size: root.fs(14px);
                                             link-color: message.outgoing ? #DCE7FF : Theme.accent;
                                             selectable: true;
                                         }
@@ -1229,7 +1301,7 @@ export component AppWindow inherits Window {
                                                 text: message.meta;
                                                 color: message.outgoing ? #C7D7FF : Theme.faint;
                                                 font-family: Theme.font;
-                                                font-size: 10.5px;
+                                                font-size: root.fs(10.5px);
                                                 vertical-alignment: center;
                                             }
 
@@ -1260,13 +1332,13 @@ export component AppWindow inherits Window {
                                     border-radius: 11px;
                                     border-width: 1px;
                                     border-color: reaction.chosen ? Theme.accent : Theme.line;
-                                    background: reaction.chosen ? Theme.accent-soft : #FFFFFF;
+                                    background: reaction.chosen ? Theme.accent-soft : Theme.surface;
 
                                     reaction-text := Text {
                                         text: reaction.emoji + " " + reaction.count;
                                         color: reaction.chosen ? Theme.accent-strong : Theme.muted;
                                         font-family: Theme.font;
-                                        font-size: 11px;
+                                        font-size: root.fs(11px);
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }
@@ -1279,9 +1351,9 @@ export component AppWindow inherits Window {
 
                 if root.compose-mode != 0 : Rectangle {
                     height: 42px;
-                    background: #EFF6FF;
+                    background: Theme.accent-soft;
                     border-width: 1px;
-                    border-color: #DBEAFE;
+                    border-color: Theme.accent;
 
                     HorizontalLayout {
                         padding-left: 20px;
@@ -1293,7 +1365,7 @@ export component AppWindow inherits Window {
                             text: root.reply-preview;
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12.5px;
+                            font-size: root.fs(12.5px);
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
@@ -1321,7 +1393,7 @@ export component AppWindow inherits Window {
                             text: root.confirm-delete ? "Delete this message?" : root.selected-message-text;
                             color: root.confirm-delete ? Theme.danger : Theme.muted;
                             font-family: Theme.font;
-                            font-size: 12.5px;
+                            font-size: root.fs(12.5px);
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
@@ -1362,7 +1434,7 @@ export component AppWindow inherits Window {
 
                 if root.has-attachment : Rectangle {
                     height: 44px;
-                    background: #F8FAFC;
+                    background: Theme.sidebar;
                     border-width: 1px;
                     border-color: Theme.line;
 
@@ -1376,7 +1448,7 @@ export component AppWindow inherits Window {
                             text: root.attachment-name;
                             color: Theme.body;
                             font-family: Theme.font;
-                            font-size: 12.5px;
+                            font-size: root.fs(12.5px);
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
@@ -1411,9 +1483,9 @@ export component AppWindow inherits Window {
                             horizontal-stretch: 1;
                             height: 48px;
                             border-radius: 16px;
-                            background: #F1F5F9;
+                            background: Theme.hover;
                             border-width: 1px;
-                            border-color: composer.has-focus ? Theme.accent : #E8EDF4;
+                            border-color: composer.has-focus ? Theme.accent : Theme.line;
                             animate border-color { duration: 120ms; }
 
                             composer := TextField {
@@ -1435,7 +1507,7 @@ export component AppWindow inherits Window {
                             width: 46px;
                             height: 46px;
                             border-radius: 15px;
-                            background: ((root.draft != "" || root.has-attachment) && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : #CBD5E1;
+                            background: ((root.draft != "" || root.has-attachment) && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : Theme.line;
                             animate background { duration: 150ms; }
 
                             Image {
@@ -1458,7 +1530,7 @@ export component AppWindow inherits Window {
 
                 if root.error != "" : Rectangle {
                     height: 38px;
-                    background: #FFF4F2;
+                    background: Theme.surface;
                     Text {
                         x: 24px;
                         y: 0px;
@@ -1467,7 +1539,7 @@ export component AppWindow inherits Window {
                         text: root.error;
                         color: Theme.danger;
                         font-family: Theme.font;
-                        font-size: 12px;
+                        font-size: root.fs(12px);
                         overflow: elide;
                     }
                 }

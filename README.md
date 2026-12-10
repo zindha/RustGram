@@ -50,6 +50,7 @@ Implemented in the native shell:
 - Rich message rendering: Telegram formatting entities (bold, italic, underline, strikethrough, code, pre, links) rendered with Slint's native `StyledText` — no webview — plus date separators, reaction chips, outgoing delivery checks, and live typing/connection state.
 - Photo thumbnails in message bubbles: cached photos are read from the encrypted store, decoded, downscaled (360px) and rendered natively through `slint::Image`.
 - Stickers render as transparent, contained images; static WebP "animations" are detected and shown as stickers. Media previews use a local-only metadata lookup so rendering never blocks on the network.
+- Appearance is now applied at startup and live: theme (light/dark), accent (blue/teal/rose/amber), UI font, and interface scale drive the native Slint palette instead of a hardcoded global. Quick theme/accent controls sit in the sidebar, and the choice persists through the encrypted `AppearanceState` store.
 - Older-history loading through a load/retry control; live refreshes retain loaded history. Scroll updates follow the bottom only when already near it and preserve position when older messages are prepended.
 - Conversation-scoped async results and in-memory composer recovery across chat switches. Failed sends retain text, reply/edit context, and staged attachment; composer drafts are not yet restored across app restarts.
 - ntgcalls dynamic loading for the call backend.

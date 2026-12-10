@@ -2,6 +2,8 @@ slint::include_modules!();
 
 #[cfg(test)]
 mod conversation_tests;
+#[cfg(test)]
+mod appearance_tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -506,6 +508,109 @@ fn styled_from_markdown(markdown: &str) -> slint::StyledText {
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(markdown))
 }
 
+// A resolved palette that the Slint Theme global is populated from.
+#[derive(Clone, Copy)]
+struct Palette {
+    ink: slint::Color,
+    body: slint::Color,
+    muted: slint::Color,
+    faint: slint::Color,
+    line: slint::Color,
+    canvas: slint::Color,
+    surface: slint::Color,
+    sidebar: slint::Color,
+    accent: slint::Color,
+    accent_strong: slint::Color,
+    accent_soft: slint::Color,
+    danger: slint::Color,
+    bubble_in: slint::Color,
+    hover: slint::Color,
+    selection: slint::Color,
+}
+
+fn rgb(r: u8, g: u8, b: u8) -> slint::Color {
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
+fn palette_for(theme: &str, accent: &str) -> Palette {
+    // `system` falls back to light; the window inset colors follow the app theme.
+    let dark = theme == "dark";
+    let (accent, accent_strong, accent_soft) = match accent {
+        "teal" => (rgb(13, 148, 136), rgb(15, 118, 110), dark.then(|| rgb(19, 78, 74)).unwrap_or(rgb(204, 251, 241))),
+        "rose" => (rgb(225, 29, 72), rgb(190, 18, 60), dark.then(|| rgb(76, 5, 25)).unwrap_or(rgb(255, 228, 230))),
+        "amber" => (rgb(217, 119, 6), rgb(180, 83, 9), dark.then(|| rgb(69, 26, 3)).unwrap_or(rgb(254, 243, 199))),
+        _ => (rgb(37, 99, 235), rgb(29, 78, 216), dark.then(|| rgb(30, 58, 138)).unwrap_or(rgb(232, 238, 252))),
+    };
+    if dark {
+        Palette {
+            ink: rgb(226, 232, 240),
+            body: rgb(203, 213, 225),
+            muted: rgb(148, 163, 184),
+            faint: rgb(100, 116, 139),
+            line: rgb(51, 65, 85),
+            canvas: rgb(15, 23, 42),
+            surface: rgb(30, 41, 59),
+            sidebar: rgb(15, 23, 42),
+            accent,
+            accent_strong,
+            accent_soft,
+            danger: rgb(248, 113, 113),
+            bubble_in: rgb(30, 41, 59),
+            hover: rgb(51, 65, 85),
+            selection: rgb(30, 58, 138),
+        }
+    } else {
+        Palette {
+            ink: rgb(11, 18, 32),
+            body: rgb(51, 65, 85),
+            muted: rgb(100, 116, 139),
+            faint: rgb(148, 163, 184),
+            line: rgb(226, 232, 240),
+            canvas: rgb(241, 245, 249),
+            surface: rgb(255, 255, 255),
+            sidebar: rgb(248, 250, 252),
+            accent,
+            accent_strong,
+            accent_soft,
+            danger: rgb(180, 35, 24),
+            bubble_in: rgb(255, 255, 255),
+            hover: rgb(241, 245, 249),
+            selection: rgb(241, 245, 249),
+        }
+    }
+}
+
+fn font_family(name: &str) -> String {
+    match name {
+        "segoe" => "Segoe UI Variable Text".to_owned(),
+        "serif" => "Georgia".to_owned(),
+        "mono" => "Cascadia Mono".to_owned(),
+        _ => "Segoe UI Variable Text".to_owned(),
+    }
+}
+
+fn apply_appearance(ui: &AppWindow, settings: &local_data::appearance::AppearanceSettings) {
+    let palette = palette_for(&settings.theme, &settings.accent);
+    let theme = ui.global::<Theme>();
+    theme.set_ink(palette.ink);
+    theme.set_body(palette.body);
+    theme.set_muted(palette.muted);
+    theme.set_faint(palette.faint);
+    theme.set_line(palette.line);
+    theme.set_canvas(palette.canvas);
+    theme.set_surface(palette.surface);
+    theme.set_sidebar(palette.sidebar);
+    theme.set_accent(palette.accent);
+    theme.set_accent_strong(palette.accent_strong);
+    theme.set_accent_soft(palette.accent_soft);
+    theme.set_danger(palette.danger);
+    theme.set_bubble_in(palette.bubble_in);
+    theme.set_hover(palette.hover);
+    theme.set_selection(palette.selection);
+    theme.set_font(font_family(&settings.ui_font).into());
+    theme.set_scale((settings.font_scale as f32 / 100.0).clamp(0.8, 1.4));
+}
+
 // Decoded preview kept as raw RGBA so it stays Send/Sync; the slint::Image is
 // built on the UI thread when rows are constructed.
 #[derive(Clone)]
@@ -836,7 +941,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
     let pool = database.pool.clone();
-    let state = Arc::new(TelegramState::new(Ok(data_dir), pool));
+    let state = Arc::new(TelegramState::new(Ok(data_dir), pool.clone()));
+    let appearance = local_data::appearance::AppearanceState::new(pool);
     let (sender, _) = tokio::sync::broadcast::channel(256);
     let host = native_host::AppHandle::new(sender);
     let mut live_events = host.subscribe();
@@ -844,6 +950,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let chat_list: SharedChatList = Arc::new(Mutex::new(ChatListState::default()));
 
     let ui = AppWindow::new()?;
+    // Apply the persisted appearance (theme, accent, font, scale) before the
+    // first frame so the window never flashes the hardcoded default palette.
+    if let Ok(settings) = runtime.block_on(appearance.get()) {
+        apply_appearance(&ui, &settings);
+        ui.set_theme_mode(settings.theme.clone().into());
+        ui.set_accent_name(settings.accent.clone().into());
+    }
     ui.set_api_id(std::env::var("TELEGRAM_API_ID").unwrap_or_default().into());
     ui.set_api_hash(std::env::var("TELEGRAM_API_HASH").unwrap_or_default().into());
     ui.set_api_ready(false);
@@ -855,6 +968,43 @@ fn main() -> Result<(), slint::PlatformError> {
         FolderRow { index: 3, title: "Channels".into() },
         FolderRow { index: 5, title: "Archived".into() },
     ])));
+
+    // Quick theme controls: repaint immediately, then persist asynchronously.
+    let ui_weak = ui.as_weak();
+    let theme_appearance = appearance.clone();
+    let theme_runtime = runtime.handle().clone();
+    ui.on_apply_theme(move |theme_mode, accent| {
+        let Some(ui) = ui_weak.upgrade() else { return; };
+        let theme_mode = theme_mode.to_string();
+        let accent = accent.to_string();
+        if !matches!(theme_mode.as_str(), "light" | "dark" | "system") { return; }
+        if !matches!(accent.as_str(), "blue" | "teal" | "rose" | "amber") { return; }
+        let palette = palette_for(&theme_mode, &accent);
+        let theme = ui.global::<Theme>();
+        theme.set_ink(palette.ink);
+        theme.set_body(palette.body);
+        theme.set_muted(palette.muted);
+        theme.set_faint(palette.faint);
+        theme.set_line(palette.line);
+        theme.set_canvas(palette.canvas);
+        theme.set_surface(palette.surface);
+        theme.set_sidebar(palette.sidebar);
+        theme.set_accent(palette.accent);
+        theme.set_accent_strong(palette.accent_strong);
+        theme.set_accent_soft(palette.accent_soft);
+        theme.set_danger(palette.danger);
+        theme.set_bubble_in(palette.bubble_in);
+        theme.set_hover(palette.hover);
+        theme.set_selection(palette.selection);
+        let appearance = theme_appearance.clone();
+        theme_runtime.spawn(async move {
+            if let Ok(mut settings) = appearance.get().await {
+                settings.theme = theme_mode;
+                settings.accent = accent;
+                let _ = appearance.set(settings).await;
+            }
+        });
+    });
 
     let ui_weak = ui.as_weak();
     ui.on_submit_api(move |api_id, api_hash| {
