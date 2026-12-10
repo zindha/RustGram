@@ -1,18 +1,29 @@
 slint::include_modules!();
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use slint::ComponentHandle;
 use rustgram::local_data;
-use rustgram::telegram::{ApiError, LoginRequest, LoginResponse, SecretString, TelegramState};
+use rustgram::telegram::{
+    ApiError, LoginRequest, LoginResponse, LoginStatus, SecretString, TelegramState,
+};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-fn app_dirs() -> (PathBuf, PathBuf) {
+#[derive(Default)]
+struct ActiveChat {
+    account: Option<String>,
+    chat: Option<String>,
+    client_sequence: u64,
+}
+
+type SharedActiveChat = Arc<Mutex<ActiveChat>>;
+
+fn app_dirs() -> (std::path::PathBuf, std::path::PathBuf) {
     let config_base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
+        .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let data_base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+        .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     (
         config_base.join("com.rustgram.desktop"),
@@ -35,15 +46,91 @@ fn login_request(action: &str, value: String) -> Option<LoginRequest> {
     }
 }
 
-fn apply_login_result(ui: &AppWindow, result: Result<LoginResponse, ApiError>) {
+fn message_meta(date: i64) -> String {
+    chrono::DateTime::from_timestamp(date, 0)
+        .map(|value| value.format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<ChatRow> {
+    chats
+        .into_iter()
+        .enumerate()
+        .map(|(index, chat)| ChatRow {
+            index: index as i32,
+            id: chat.id.into(),
+            title: chat.title.into(),
+            preview: if chat.unread_count > 0 {
+                format!("{} unread", chat.unread_count).into()
+            } else {
+                chat.chat_type.into()
+            },
+            unread: chat.unread_count,
+        })
+        .collect()
+}
+
+fn message_rows(messages: Vec<rustgram::telegram::cache::ConversationMessage>) -> Vec<MessageRow> {
+    messages
+        .into_iter()
+        .rev()
+        .map(|message| MessageRow {
+            id: message.id,
+            text: if message.text.is_empty() {
+                message.document_name.unwrap_or_default().into()
+            } else {
+                message.text.into()
+            },
+            meta: message_meta(message.date).into(),
+            outgoing: message.outgoing,
+        })
+        .collect()
+}
+
+async fn load_chats(state: &Arc<TelegramState>) -> Result<(String, Vec<ChatRow>), String> {
+    let accounts = state.list_accounts().await?;
+    let account = accounts
+        .iter()
+        .find(|account| account.active)
+        .or_else(|| accounts.first())
+        .map(|account| account.id.clone())
+        .ok_or_else(|| "No signed-in Telegram account was found.".to_owned())?;
+    let chats = state.get_chats(&account).await?;
+    Ok((account, chat_rows(chats)))
+}
+
+async fn load_messages(
+    state: &Arc<TelegramState>,
+    account: &str,
+    chat: &str,
+) -> Result<Vec<MessageRow>, String> {
+    let page = state.get_messages(account, chat, None).await?;
+    Ok(message_rows(page.messages))
+}
+
+fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat) {
+    ui.set_chats(ModelRc::new(VecModel::from(chats)));
+    ui.set_signed_in(true);
+    ui.set_busy(false);
+    ui.set_error("".into());
+    if let Ok(mut state) = active.lock() {
+        state.account = Some(account);
+        state.chat = None;
+    }
+}
+
+fn apply_login_result(ui: &AppWindow, result: Result<LoginResponse, ApiError>) -> bool {
     ui.set_busy(false);
     match result {
         Ok(response) => {
+            let authenticated = matches!(&response.status, LoginStatus::Authenticated);
             ui.set_status(response.status.as_str().into());
             ui.set_error("".into());
+            authenticated
         }
         Err(error) => {
             ui.set_error(error.message.into());
+            false
         }
     }
 }
@@ -65,6 +152,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let state = Arc::new(TelegramState::new(Ok(data_dir), pool));
     let (sender, _) = tokio::sync::broadcast::channel(256);
     let host = native_host::AppHandle::new(sender);
+    let active: SharedActiveChat = Arc::new(Mutex::new(ActiveChat::default()));
 
     let ui = AppWindow::new()?;
 
@@ -72,6 +160,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let submit_state = state.clone();
     let submit_host = host.clone();
     let submit_runtime = runtime.handle().clone();
+    let submit_active = active.clone();
     ui.on_submit(move |action, value| {
         let Some(request) = login_request(action.as_str(), value.to_string()) else {
             return;
@@ -83,11 +172,33 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let state = submit_state.clone();
         let host = submit_host.clone();
+        let active = submit_active.clone();
         submit_runtime.spawn(async move {
             let result = state.login(request, &host).await;
+            let chats = if matches!(&result, Ok(response) if matches!(&response.status, LoginStatus::Authenticated))
+            {
+                match load_chats(&state).await {
+                    Ok(value) => Some(value),
+                    Err(error) => {
+                        let error_ui = ui.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = error_ui.upgrade() {
+                                ui.set_busy(false);
+                                ui.set_error(error.into());
+                            }
+                        });
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     apply_login_result(&ui, result);
+                    if let Some((account, rows)) = chats {
+                        show_chats(&ui, rows, account, &active);
+                    }
                 }
             });
         });
@@ -97,6 +208,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let status_state = state.clone();
     let status_host = host.clone();
     let status_runtime = runtime.handle().clone();
+    let status_active = active.clone();
     ui.on_check_session(move || {
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
@@ -105,13 +217,167 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let state = status_state.clone();
         let host = status_host.clone();
+        let active = status_active.clone();
         status_runtime.spawn(async move {
             let result = state.login(LoginRequest::Status, &host).await;
+            let chats = if matches!(&result, Ok(response) if matches!(&response.status, LoginStatus::Authenticated))
+            {
+                load_chats(&state).await.ok()
+            } else {
+                None
+            };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     apply_login_result(&ui, result);
+                    if let Some((account, rows)) = chats {
+                        show_chats(&ui, rows, account, &active);
+                    }
                 }
             });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    let select_state = state.clone();
+    let select_runtime = runtime.handle().clone();
+    let select_active = active.clone();
+    ui.on_select_chat(move |index| {
+        let account_chat = {
+            let active = match select_active.lock() {
+                Ok(active) => active,
+                Err(_) => return,
+            };
+            let Some(account) = active.account.clone() else {
+                return;
+            };
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let chats = ui.get_chats();
+            let Some(chat) = chats.row_data(index as usize) else {
+                return;
+            };
+            let chat_id = chat.id.to_string();
+            (account, chat_id, chat.title.to_string())
+        };
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_selected_chat(index);
+            ui.set_chat_title(account_chat.2.clone().into());
+            ui.set_busy(true);
+            ui.set_error("".into());
+        }
+        if let Ok(mut active) = select_active.lock() {
+            active.chat = Some(account_chat.1.clone());
+        }
+        let state = select_state.clone();
+        let runtime = select_runtime.clone();
+        runtime.spawn(async move {
+            let result = load_messages(&state, &account_chat.0, &account_chat.1).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(rows) => ui.set_messages(ModelRc::new(VecModel::from(rows))),
+                        Err(error) => ui.set_error(error.into()),
+                    }
+                }
+            });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    let send_state = state.clone();
+    let send_host = host.clone();
+    let send_runtime = runtime.handle().clone();
+    let send_active = active.clone();
+    ui.on_send_message(move |text| {
+        if text.is_empty() {
+            return;
+        }
+        let (account, chat, client_id) = {
+            let mut active = match send_active.lock() {
+                Ok(active) => active,
+                Err(_) => return,
+            };
+            let (Some(account), Some(chat)) = (active.account.clone(), active.chat.clone()) else {
+                return;
+            };
+            active.client_sequence = active.client_sequence.wrapping_add(1);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or_default();
+            (
+                account,
+                chat,
+                format!("native-{nanos}-{}", active.client_sequence),
+            )
+        };
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_busy(true);
+            ui.set_error("".into());
+            ui.set_draft("".into());
+        }
+        let state = send_state.clone();
+        let host = send_host.clone();
+        send_runtime.spawn(async move {
+            let result = state
+                .send_message(
+                    &account, &chat, text.to_string(), &client_id, None, false, None, false, None,
+                    &host,
+                )
+                .await;
+            let rows = if result.is_ok() {
+                load_messages(&state, &account, &chat).await.ok()
+            } else {
+                None
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_busy(false);
+                    if let Err(error) = result {
+                        ui.set_error(error.message.into());
+                    }
+                    if let Some(rows) = rows {
+                        ui.set_messages(ModelRc::new(VecModel::from(rows)));
+                    }
+                }
+            });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    let refresh_state = state.clone();
+    let refresh_runtime = runtime.handle().clone();
+    let refresh_active = active.clone();
+    ui.on_refresh(move || {
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_busy(true);
+            ui.set_error("".into());
+        }
+        let state = refresh_state.clone();
+        let active = refresh_active.clone();
+        refresh_runtime.spawn(async move {
+            match load_chats(&state).await {
+                Ok((account, rows)) => {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui.upgrade() {
+                            show_chats(&ui, rows, account, &active);
+                        }
+                    });
+                }
+                Err(error) => {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui.upgrade() {
+                            ui.set_busy(false);
+                            ui.set_error(error.into());
+                        }
+                    });
+                }
+            }
         });
     });
 

@@ -42,11 +42,12 @@ Implemented in the native shell:
 
 - Encrypted local database bootstrap and Telegram session startup.
 - Phone/code/two-step login and saved-session checks.
+- Chat list, message history loading, and text message sending.
 - ntgcalls dynamic loading for the call backend.
 
 Still being ported from the previous UI:
 
-- Chat list, message history, composer, media, polls, search, groups, privacy, appearance, calls, and settings screens.
+- Media, polls, search, groups, privacy, appearance, calls, and settings screens.
 - Installer packaging and full live acceptance.
 
 Slint has an open bidirectional-text editing limitation (`slint-ui/slint#7841`); Arabic RTL composition is therefore not complete until Slint fixes cursor placement.

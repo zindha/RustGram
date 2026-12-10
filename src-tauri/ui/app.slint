@@ -1,9 +1,24 @@
-import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, ListView, ScrollView } from "std-widgets.slint";
+
+export struct ChatRow {
+    index: int,
+    id: string,
+    title: string,
+    preview: string,
+    unread: int,
+}
+
+export struct MessageRow {
+    id: int,
+    text: string,
+    meta: string,
+    outgoing: bool,
+}
 
 export component AppWindow inherits Window {
     title: "RustGram";
-    width: 460px;
-    height: 560px;
+    width: 980px;
+    height: 680px;
 
     in-out property <string> status: "Enter your phone number to sign in.";
     in-out property <string> error;
@@ -11,25 +26,25 @@ export component AppWindow inherits Window {
     in-out property <string> code;
     in-out property <string> password;
     in-out property <bool> busy: false;
+    in-out property <bool> signed-in: false;
+    in-out property <[ChatRow]> chats;
+    in-out property <[MessageRow]> messages;
+    in-out property <int> selected-chat: -1;
+    in-out property <string> chat-title: "Select a chat";
+    in-out property <string> draft;
 
     callback submit(string, string);
     callback check-session();
+    callback select-chat(int);
+    callback send-message(string);
+    callback refresh();
 
-    VerticalLayout {
+    if !root.signed-in : VerticalLayout {
         padding: 24px;
         spacing: 12px;
 
-        Text {
-            text: "RustGram";
-            font-size: 28px;
-            font-weight: 700;
-        }
-
-        Text {
-            text: root.status;
-            wrap: word-wrap;
-            color: #555555;
-        }
+        Text { text: "RustGram"; font-size: 28px; font-weight: 700; }
+        Text { text: root.status; wrap: word-wrap; color: #555555; }
 
         Text { text: "Phone number"; font-weight: 600; }
         LineEdit {
@@ -75,11 +90,106 @@ export component AppWindow inherits Window {
             clicked => { root.check-session(); }
         }
 
-        ScrollView {
-            Text {
-                text: root.error;
-                color: #b42318;
-                wrap: word-wrap;
+        Text {
+            text: root.error;
+            color: #b42318;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.signed-in : HorizontalLayout {
+        Rectangle {
+            width: 300px;
+            background: #f3f4f6;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Text { text: "Chats"; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                    Button { text: "Refresh"; clicked => { root.refresh(); } }
+                }
+                ListView {
+                    for chat in root.chats : Rectangle {
+                        height: 60px;
+                        background: chat.index == root.selected-chat ? #dbeafe : transparent;
+                        border-radius: 6px;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            Text {
+                                text: chat.title;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: chat.preview;
+                                color: #555555;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea {
+                            clicked => { root.select-chat(chat.index); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: #ffffff;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text { text: root.chat-title; font-size: 20px; font-weight: 700; }
+
+                ListView {
+                    for message in root.messages : Rectangle {
+                        height: 52px;
+                        HorizontalLayout {
+                            alignment: message.outgoing ? end : start;
+                            Rectangle {
+                                background: message.outgoing ? #dbeafe : #f3f4f6;
+                                border-radius: 8px;
+                                width: parent.width * 0.75;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+                                    message-text := Text {
+                                        text: message.text;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: message.meta;
+                                        font-size: 11px;
+                                        color: #6b7280;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text: root.draft;
+                        enabled: !root.busy && root.selected-chat >= 0;
+                        edited(value) => { root.draft = value; }
+                        accepted => { root.send-message(root.draft); }
+                    }
+                    Button {
+                        text: "Send";
+                        enabled: !root.busy && root.selected-chat >= 0 && root.draft != "";
+                        clicked => { root.send-message(root.draft); }
+                    }
+                }
+
+                Text {
+                    text: root.error;
+                    color: #b42318;
+                    wrap: word-wrap;
+                }
             }
         }
     }
