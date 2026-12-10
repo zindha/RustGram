@@ -492,11 +492,15 @@ export component AppWindow inherits Window {
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
-                        TextField {
-                            placeholder: "+1 555 000 0000";
-                            text: root.phone;
-                            enabled: !root.busy;
-                            edited(value) => { root.phone = value; }
+                        Rectangle {
+                            height: 46px;
+                            TextField {
+                                height: 46px;
+                                placeholder: "+1 555 000 0000";
+                                text: root.phone;
+                                enabled: !root.busy;
+                                edited(value) => { root.phone = value; }
+                            }
                         }
                         Rectangle { height: 14px; }
                         PrimaryButton {
@@ -516,11 +520,15 @@ export component AppWindow inherits Window {
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
-                        TextField {
-                            placeholder: "Telegram code";
-                            text: root.code;
-                            enabled: !root.busy;
-                            edited(value) => { root.code = value; }
+                        Rectangle {
+                            height: 46px;
+                            TextField {
+                                height: 46px;
+                                placeholder: "Telegram code";
+                                text: root.code;
+                                enabled: !root.busy;
+                                edited(value) => { root.code = value; }
+                            }
                         }
                         Rectangle { height: 10px; }
                         QuietButton {
@@ -540,12 +548,16 @@ export component AppWindow inherits Window {
                             font-weight: 600;
                         }
                         Rectangle { height: 7px; }
-                        TextField {
-                            placeholder: "Required only if enabled";
-                            text: root.password;
-                            password: true;
-                            enabled: !root.busy;
-                            edited(value) => { root.password = value; }
+                        Rectangle {
+                            height: 46px;
+                            TextField {
+                                height: 46px;
+                                placeholder: "Required only if enabled";
+                                text: root.password;
+                                password: true;
+                                enabled: !root.busy;
+                                edited(value) => { root.password = value; }
+                            }
                         }
                         Rectangle { height: 10px; }
                         QuietButton {
@@ -985,7 +997,8 @@ export component AppWindow inherits Window {
                                 y: 1px;
                                 width: parent.width - 32px;
                                 flat: true;
-                                field-height: 44px;
+                                height: 46px;
+                                field-height: 46px;
                                 placeholder: root.selected-chat >= 0 ? "Write a message" : "Select a chat to start";
                                 text: root.draft;
                                 enabled: !root.busy && root.selected-chat >= 0;
