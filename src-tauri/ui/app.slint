@@ -351,6 +351,8 @@ export component AppWindow inherits Window {
     in-out property <string> chat-initials: "";
     in-out property <color> chat-tint: Theme.accent;
     in-out property <string> draft;
+    in-out property <bool> has-attachment: false;
+    in-out property <string> attachment-name;
     in-out property <int> selected-message: -1;
     in-out property <string> selected-message-text;
     in-out property <bool> selected-message-outgoing: false;
@@ -376,6 +378,8 @@ export component AppWindow inherits Window {
     callback cancel-delete();
     callback close-actions();
     callback cancel-compose();
+    callback attach-file();
+    callback remove-attachment();
 
     if !root.signed-in : HorizontalLayout {
         Rectangle {
@@ -913,6 +917,35 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                if root.has-attachment : Rectangle {
+                    height: 44px;
+                    background: #F8FAFC;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.attachment-name;
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12.5px;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        QuietButton {
+                            width: 72px;
+                            tint: Theme.danger;
+                            label: "Remove";
+                            clicked => { root.remove-attachment(); }
+                        }
+                    }
+                }
+
                 Rectangle {
                     height: 82px;
                     background: Theme.surface;
@@ -927,6 +960,7 @@ export component AppWindow inherits Window {
                         IconButton {
                             icon: @image-url("icons/attach.svg");
                             enabled: root.selected-chat >= 0;
+                            clicked => { root.attach-file(); }
                         }
 
                         Rectangle {
@@ -956,7 +990,7 @@ export component AppWindow inherits Window {
                             width: 46px;
                             height: 46px;
                             border-radius: 15px;
-                            background: (root.draft != "" && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : #CBD5E1;
+                            background: ((root.draft != "" || root.has-attachment) && !root.busy) ? (send-touch.has-hover ? Theme.accent-strong : Theme.accent) : #CBD5E1;
                             animate background { duration: 150ms; }
 
                             Image {
@@ -969,8 +1003,8 @@ export component AppWindow inherits Window {
                             }
 
                             send-touch := TouchArea {
-                                mouse-cursor: (root.draft != "" && !root.busy) ? pointer : default;
-                                enabled: root.draft != "" && !root.busy;
+                                mouse-cursor: ((root.draft != "" || root.has-attachment) && !root.busy) ? pointer : default;
+                                enabled: (root.draft != "" || root.has-attachment) && !root.busy;
                                 clicked => { root.send-message(root.draft); }
                             }
                         }

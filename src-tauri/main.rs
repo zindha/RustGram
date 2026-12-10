@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustgram::local_data;
+use rustgram::telegram::media_store::stage_media;
+use rustgram::telegram::uploads::queue_media;
 use rustgram::telegram::{
     ApiError, LoginRequest, LoginResponse, LoginStatus, SecretString, TelegramState,
 };
@@ -35,6 +37,21 @@ fn start_reveal(ui: slint::Weak<AppWindow>) {
             std::thread::sleep(std::time::Duration::from_millis(16));
         }
     });
+}
+
+fn media_kind(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" => "photo",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "video",
+        "mp3" | "m4a" | "wav" | "ogg" | "flac" | "opus" => "audio",
+        _ => "document",
+    }
 }
 
 fn initials(title: &str) -> String {
@@ -71,6 +88,7 @@ fn avatar_tint(index: usize) -> slint::Color {
 struct ActiveChat {
     account: Option<String>,
     chat: Option<String>,
+    attachment: Option<(String, String)>,
     client_sequence: u64,
 }
 
@@ -389,11 +407,14 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_chat_initials(account_chat.3.clone().into());
             ui.set_chat_tint(account_chat.4);
             ui.set_chat_kind("Telegram".into());
+            ui.set_has_attachment(false);
+            ui.set_attachment_name("".into());
             ui.set_busy(true);
             ui.set_error("".into());
         }
         if let Ok(mut active) = select_active.lock() {
             active.chat = Some(account_chat.1.clone());
+            active.attachment = None;
         }
         let state = select_state.clone();
         let runtime = select_runtime.clone();
@@ -412,19 +433,87 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let ui_weak = ui.as_weak();
+    let attach_state = state.clone();
+    let attach_runtime = runtime.handle().clone();
+    let attach_active = active.clone();
+    ui.on_attach_file(move || {
+        let Some(account) = attach_active
+            .lock()
+            .ok()
+            .and_then(|active| active.account.clone())
+        else {
+            return;
+        };
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_busy(true);
+            ui.set_error("".into());
+        }
+        let state = attach_state.clone();
+        let active = attach_active.clone();
+        attach_runtime.spawn(async move {
+            let path = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_file())
+                .await
+                .ok()
+                .flatten();
+            let Some(path) = path else {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui.upgrade() {
+                        ui.set_busy(false);
+                    }
+                });
+                return;
+            };
+            let kind = media_kind(&path).to_string();
+            let result = stage_media(
+                native_host::State::new(&state),
+                account,
+                path.to_string_lossy().into_owned(),
+                kind,
+                "balanced".to_string(),
+            )
+            .await;
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(asset) => {
+                            if let Ok(mut active) = active.lock() {
+                                active.attachment = Some((asset.id, asset.name.clone()));
+                            }
+                            ui.set_attachment_name(asset.name.into());
+                            ui.set_has_attachment(true);
+                        }
+                        Err(error) => ui.set_error(error.into()),
+                    }
+                }
+            });
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    let remove_active = active.clone();
+    ui.on_remove_attachment(move || {
+        if let Ok(mut active) = remove_active.lock() {
+            active.attachment = None;
+        }
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_has_attachment(false);
+            ui.set_attachment_name("".into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
     let send_state = state.clone();
     let send_host = host.clone();
     let send_runtime = runtime.handle().clone();
     let send_active = active.clone();
     ui.on_send_message(move |text| {
-        if text.is_empty() {
-            return;
-        }
         let (mode, target) = ui_weak
             .upgrade()
             .map(|ui| (ui.get_compose_mode(), ui.get_selected_message()))
             .unwrap_or((0, -1));
-        let (account, chat, client_id) = {
+        let (account, chat, client_id, attachment) = {
             let mut active = match send_active.lock() {
                 Ok(active) => active,
                 Err(_) => return,
@@ -437,12 +526,17 @@ fn main() -> Result<(), slint::PlatformError> {
                 .duration_since(UNIX_EPOCH)
                 .map(|value| value.as_nanos())
                 .unwrap_or_default();
+            let attachment = active.attachment.clone();
             (
                 account,
                 chat,
                 format!("native-{nanos}-{}", active.client_sequence),
+                attachment,
             )
         };
+        if text.is_empty() && attachment.is_none() {
+            return;
+        }
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
             ui.set_busy(true);
@@ -451,32 +545,54 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let state = send_state.clone();
         let host = send_host.clone();
+        let clear_active = send_active.clone();
         send_runtime.spawn(async move {
-            let result = match mode {
-                2 if target > 0 => state
-                    .edit_message(&account, &chat, target, &text, None, &host)
-                    .await
-                    .map(|_| ()),
-                1 if target > 0 => state
-                    .send_message(
-                        &account, &chat, text.to_string(), &client_id, Some(target), false, None,
-                        false, None, &host,
-                    )
-                    .await
-                    .map(|_| ()),
-                _ => state
-                    .send_message(
-                        &account, &chat, text.to_string(), &client_id, None, false, None, false,
-                        None, &host,
-                    )
-                    .await
-                    .map(|_| ()),
+            let caption = text.to_string();
+            let reply_to = if mode == 1 && target > 0 {
+                Some(target)
+            } else {
+                None
+            };
+            let result = if let Some((asset_id, _)) = attachment {
+                queue_media(
+                    native_host::State::new(&state),
+                    host.clone(),
+                    account.clone(),
+                    chat.clone(),
+                    client_id.clone(),
+                    vec![asset_id],
+                    caption,
+                    "plain".into(),
+                    reply_to,
+                    false,
+                )
+                .await
+                .map(|_| ())
+            } else {
+                match mode {
+                    2 if target > 0 => state
+                        .edit_message(&account, &chat, target, &text, None, &host)
+                        .await
+                        .map(|_| ()),
+                    _ => state
+                        .send_message(
+                            &account, &chat, caption, &client_id, reply_to, false, None, false,
+                            None, &host,
+                        )
+                        .await
+                        .map(|_| ()),
+                }
             };
             let rows = if result.is_ok() {
                 load_messages(&state, &account, &chat).await.ok()
             } else {
                 None
             };
+            if result.is_ok() {
+                if let Ok(mut active) = clear_active.lock() {
+                    active.attachment = None;
+                }
+            }
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     ui.set_busy(false);
@@ -487,6 +603,8 @@ fn main() -> Result<(), slint::PlatformError> {
                         ui.set_reply_preview("".into());
                         ui.set_selected_message(-1);
                         ui.set_confirm_delete(false);
+                        ui.set_has_attachment(false);
+                        ui.set_attachment_name("".into());
                     }
                     if let Some(rows) = rows {
                         ui.set_messages(ModelRc::new(VecModel::from(rows)));
@@ -566,6 +684,8 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_compose_mode(2);
             ui.set_reply_preview("Editing message".into());
             ui.set_confirm_delete(false);
+            ui.set_has_attachment(false);
+            ui.set_attachment_name("".into());
         }
     });
 
