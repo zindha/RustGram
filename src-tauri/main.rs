@@ -573,6 +573,11 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_selected_message(-1);
             ui.set_confirm_delete(false);
+            if ui.get_compose_mode() != 0 {
+                ui.set_compose_mode(0);
+                ui.set_reply_preview("".into());
+                ui.set_draft("".into());
+            }
         }
     });
 
