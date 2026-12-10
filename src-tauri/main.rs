@@ -532,6 +532,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui_weak = ui.as_weak();
     ui.on_select_message(move |message_id, outgoing, text| {
         if let Some(ui) = ui_weak.upgrade() {
+            let mode = ui.get_compose_mode();
+            if mode != 0 {
+                ui.set_compose_mode(0);
+                ui.set_reply_preview("".into());
+                if mode == 2 {
+                    ui.set_draft("".into());
+                }
+            }
             ui.set_selected_message(message_id);
             ui.set_selected_message_outgoing(outgoing);
             ui.set_selected_message_text(text);
