@@ -94,6 +94,38 @@ struct ActiveChat {
 
 type SharedActiveChat = Arc<Mutex<ActiveChat>>;
 
+#[derive(Default)]
+struct ChatListState {
+    rows: Vec<ChatRow>,
+    folder: i32,
+}
+
+type SharedChatList = Arc<Mutex<ChatListState>>;
+
+fn folder_matches(chat: &ChatRow, folder: i32) -> bool {
+    match folder {
+        0 => !chat.archived,
+        1 => !chat.archived && chat.unread > 0,
+        2 => !chat.archived && (chat.kind.as_str() == "group" || chat.kind.as_str() == "supergroup"),
+        3 => !chat.archived && chat.kind.as_str() == "channel",
+        4 => !chat.archived && chat.kind.as_str() == "bot",
+        5 => chat.archived,
+        _ => true,
+    }
+}
+
+fn filtered_chats(rows: &[ChatRow], folder: i32) -> Vec<ChatRow> {
+    rows.iter()
+        .filter(|chat| folder_matches(chat, folder))
+        .enumerate()
+        .map(|(index, chat)| {
+            let mut chat = chat.clone();
+            chat.index = index as i32;
+            chat
+        })
+        .collect()
+}
+
 fn app_dirs() -> (std::path::PathBuf, std::path::PathBuf) {
     let config_base = std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
@@ -134,6 +166,8 @@ fn chat_rows(chats: Vec<rustgram::telegram::cache::ConversationChat>) -> Vec<Cha
         .enumerate()
         .map(|(index, chat)| ChatRow {
             index: index as i32,
+            kind: chat.chat_type.clone().into(),
+            archived: chat.is_archived,
             id: chat.id.into(),
             title: chat.title.clone().into(),
             preview: if chat.unread_count > 0 {
@@ -212,15 +246,17 @@ async fn load_messages(
     Ok(message_rows(page.messages))
 }
 
-fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat) {
+fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &SharedActiveChat, chat_list: &SharedChatList) {
     let reveal = !ui.get_signed_in();
+    let folder = chat_list.lock().map(|state| state.folder).unwrap_or(0);
+    let visible = filtered_chats(&chats, folder);
     let retained = active
         .lock()
         .ok()
         .and_then(|state| state.chat.clone());
     let selected = retained
         .as_ref()
-        .and_then(|id| chats.iter().position(|chat| chat.id.as_str() == id))
+        .and_then(|id| visible.iter().position(|chat| chat.id.as_str() == id))
         .map(|index| index as i32);
     let kept = retained.filter(|_| selected.is_some());
 
@@ -234,7 +270,10 @@ fn show_chats(ui: &AppWindow, chats: Vec<ChatRow>, account: String, active: &Sha
         ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
     }
 
-    ui.set_chats(ModelRc::new(VecModel::from(chats)));
+    if let Ok(mut state) = chat_list.lock() {
+        state.rows = chats;
+    }
+    ui.set_chats(ModelRc::new(VecModel::from(visible)));
     ui.set_signed_in(true);
     ui.set_busy(false);
     ui.set_error("".into());
@@ -287,12 +326,20 @@ fn main() -> Result<(), slint::PlatformError> {
     let host = native_host::AppHandle::new(sender);
     let mut live_events = host.subscribe();
     let active: SharedActiveChat = Arc::new(Mutex::new(ActiveChat::default()));
+    let chat_list: SharedChatList = Arc::new(Mutex::new(ChatListState::default()));
 
     let ui = AppWindow::new()?;
     ui.set_api_id(std::env::var("TELEGRAM_API_ID").unwrap_or_default().into());
     ui.set_api_hash(std::env::var("TELEGRAM_API_HASH").unwrap_or_default().into());
     ui.set_api_ready(false);
     ui.set_status("Enter your Telegram API credentials to continue.".into());
+    ui.set_folders(ModelRc::new(VecModel::from(vec![
+        FolderRow { index: 0, title: "All".into() },
+        FolderRow { index: 1, title: "Unread".into() },
+        FolderRow { index: 2, title: "Groups".into() },
+        FolderRow { index: 3, title: "Channels".into() },
+        FolderRow { index: 5, title: "Archived".into() },
+    ])));
 
     let ui_weak = ui.as_weak();
     ui.on_submit_api(move |api_id, api_hash| {
@@ -321,6 +368,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let submit_host = host.clone();
     let submit_runtime = runtime.handle().clone();
     let submit_active = active.clone();
+    let submit_chats = chat_list.clone();
     ui.on_submit(move |action, value| {
         let Some(request) = login_request(action.as_str(), value.to_string()) else {
             return;
@@ -333,6 +381,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = submit_state.clone();
         let host = submit_host.clone();
         let active = submit_active.clone();
+        let chat_list = submit_chats.clone();
         submit_runtime.spawn(async move {
             let result = state.login(request, &host).await;
             let chats = if matches!(&result, Ok(response) if matches!(&response.status, LoginStatus::Authenticated))
@@ -357,7 +406,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Some(ui) = ui.upgrade() {
                     apply_login_result(&ui, result);
                     if let Some((account, rows)) = chats {
-                        show_chats(&ui, rows, account, &active);
+                        show_chats(&ui, rows, account, &active, &chat_list);
                     }
                 }
             });
@@ -369,6 +418,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let status_host = host.clone();
     let status_runtime = runtime.handle().clone();
     let status_active = active.clone();
+    let status_chats = chat_list.clone();
     ui.on_check_session(move || {
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
@@ -378,6 +428,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = status_state.clone();
         let host = status_host.clone();
         let active = status_active.clone();
+        let chat_list = status_chats.clone();
         status_runtime.spawn(async move {
             let result = state.login(LoginRequest::Status, &host).await;
             let chats = if matches!(&result, Ok(response) if matches!(&response.status, LoginStatus::Authenticated))
@@ -390,7 +441,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Some(ui) = ui.upgrade() {
                     apply_login_result(&ui, result);
                     if let Some((account, rows)) = chats {
-                        show_chats(&ui, rows, account, &active);
+                        show_chats(&ui, rows, account, &active, &chat_list);
                     }
                 }
             });
@@ -647,6 +698,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let refresh_state = state.clone();
     let refresh_runtime = runtime.handle().clone();
     let refresh_active = active.clone();
+    let refresh_chats = chat_list.clone();
     ui.on_refresh(move || {
         let ui = ui_weak.clone();
         if let Some(ui) = ui.upgrade() {
@@ -655,12 +707,13 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let state = refresh_state.clone();
         let active = refresh_active.clone();
+        let chat_list = refresh_chats.clone();
         refresh_runtime.spawn(async move {
             match load_chats(&state).await {
                 Ok((account, rows)) => {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui.upgrade() {
-                            show_chats(&ui, rows, account, &active);
+                            show_chats(&ui, rows, account, &active, &chat_list);
                         }
                     });
                 }
@@ -811,6 +864,45 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let ui_weak = ui.as_weak();
+    let folder_active = active.clone();
+    let folder_chats = chat_list.clone();
+    ui.on_select_folder(move |index| {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let (visible, retained) = {
+            let mut state = match folder_chats.lock() {
+                Ok(state) => state,
+                Err(_) => return,
+            };
+            state.folder = index;
+            let retained = folder_active
+                .lock()
+                .ok()
+                .and_then(|active| active.chat.clone());
+            (filtered_chats(&state.rows, index), retained)
+        };
+        let selected = retained
+            .as_ref()
+            .and_then(|id| visible.iter().position(|chat| chat.id.as_str() == id))
+            .map(|position| position as i32);
+        ui.set_selected_folder(index);
+        ui.set_chats(ModelRc::new(VecModel::from(visible)));
+        if let Some(index) = selected {
+            ui.set_selected_chat(index);
+        } else {
+            if let Ok(mut active) = folder_active.lock() {
+                active.chat = None;
+            }
+            ui.set_selected_chat(-1);
+            ui.set_chat_title("Select a conversation".into());
+            ui.set_chat_kind("".into());
+            ui.set_chat_initials("".into());
+            ui.set_messages(ModelRc::new(VecModel::from(Vec::<MessageRow>::new())));
+        }
+    });
+
+    let ui_weak = ui.as_weak();
     let search_state = state.clone();
     let search_host = host.clone();
     let search_runtime = runtime.handle().clone();
@@ -889,6 +981,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let live_ui = ui.as_weak();
     let live_state = state.clone();
     let live_active = active.clone();
+    let live_chat_list = chat_list.clone();
     runtime.handle().spawn(async move {
         loop {
             match live_events.recv().await {
@@ -913,7 +1006,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 Ok(chats) => chats,
                 Err(_) => continue,
             };
-            let rows = chat_rows(chats);
+            let all_rows = chat_rows(chats);
+            let folder = live_chat_list
+                .lock()
+                .map(|state| state.folder)
+                .unwrap_or(0);
+            let rows = filtered_chats(&all_rows, folder);
+            if let Ok(mut state) = live_chat_list.lock() {
+                state.rows = all_rows;
+            }
             let selected_index = selected_chat
                 .as_ref()
                 .and_then(|id| rows.iter().position(|chat| chat.id.as_str() == id));

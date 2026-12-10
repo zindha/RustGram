@@ -18,6 +18,8 @@ global Theme {
 
 export struct ChatRow {
     index: int,
+    kind: string,
+    archived: bool,
     id: string,
     title: string,
     preview: string,
@@ -33,6 +35,11 @@ export struct MessageRow {
     text: string,
     meta: string,
     outgoing: bool,
+}
+
+export struct FolderRow {
+    index: int,
+    title: string,
 }
 
 export struct SearchRow {
@@ -333,6 +340,33 @@ component SearchResultItem inherits Rectangle {
     }
 }
 
+component FolderTab inherits Rectangle {
+    in property <string> title;
+    in property <bool> selected: false;
+    callback clicked;
+
+    height: 30px;
+    width: tab-text.preferred-width + 14px;
+    border-radius: 9px;
+    background: root.selected ? Theme.accent-soft : (touch.has-hover ? #EEF2F7 : transparent);
+    animate background { duration: 120ms; }
+
+    tab-text := Text {
+        text: root.title;
+        color: root.selected ? Theme.accent-strong : Theme.muted;
+        font-family: Theme.font;
+        font-size: 11.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "RustGram";
     width: 1120px;
@@ -369,6 +403,8 @@ export component AppWindow inherits Window {
     in-out property <string> reply-preview;
     in-out property <bool> confirm-delete: false;
     in-out property <string> search-query;
+    in-out property <[FolderRow]> folders;
+    in-out property <int> selected-folder: 0;
     in-out property <[SearchRow]> search-results;
     in-out property <bool> search-open: false;
 
@@ -381,6 +417,7 @@ export component AppWindow inherits Window {
     callback search(string);
     callback open-result(int);
     callback clear-search();
+    callback select-folder(int);
     callback select-message(int, bool, string);
     callback reply-message();
     callback edit-message();
@@ -684,18 +721,37 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                Rectangle { height: 12px; }
-                TextField {
-                    placeholder: "Search messages";
-                    field-height: 40px;
-                    text: root.search-query;
-                    edited(value) => {
-                        root.search-query = value;
-                        if value == "" {
-                            root.clear-search();
-                        }
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 4px;
+                    for folder in root.folders : FolderTab {
+                        title: folder.title;
+                        selected: folder.index == root.selected-folder;
+                        clicked => { root.select-folder(folder.index); }
                     }
-                    accepted(value) => { root.search(value); }
+                }
+                Rectangle { height: 12px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    TextField {
+                        horizontal-stretch: 1;
+                        placeholder: "Search messages";
+                        field-height: 40px;
+                        text: root.search-query;
+                        edited(value) => {
+                            root.search-query = value;
+                            if value == "" {
+                                root.clear-search();
+                            }
+                        }
+                        accepted(value) => { root.search(value); }
+                    }
+                    QuietButton {
+                        width: 66px;
+                        label: "Search";
+                        clicked => { root.search(root.search-query); }
+                    }
                 }
                 Rectangle { height: 10px; }
 

@@ -40,7 +40,7 @@ Implemented in the native shell:
 
 - Encrypted local database bootstrap and Telegram session startup.
 - Phone/code/two-step login and saved-session checks.
-- Chat list, message history loading, text message sending, single-file attachments, replies, edits, deletion, and global message search.
+- Chat list with local folder tabs, message history loading, text message sending, single-file attachments, replies, edits, deletion, and global message search.
 - ntgcalls dynamic loading for the call backend.
 
 Still being ported from the previous UI:
