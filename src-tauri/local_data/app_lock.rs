@@ -205,16 +205,16 @@ async fn verify(passcode: SecretString, config: &StoredLock) -> Result<bool, Str
     Ok(bool::from(candidate[..].ct_eq(&config.hash[..])))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_app_lock_status(
-    state: tauri::State<'_, AppLockState>,
+    state: native_host::State<'_, AppLockState>,
 ) -> Result<AppLockStatus, String> {
     state.status().await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_app_lock(
-    state: tauri::State<'_, AppLockState>,
+    state: native_host::State<'_, AppLockState>,
     passcode: SecretString,
     auto_lock_seconds: i64,
     lock_on_minimize: bool,
@@ -224,24 +224,24 @@ pub async fn set_app_lock(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn disable_app_lock(
-    state: tauri::State<'_, AppLockState>,
+    state: native_host::State<'_, AppLockState>,
     passcode: SecretString,
 ) -> Result<AppLockStatus, String> {
     state.disable(passcode).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn unlock_app(
-    state: tauri::State<'_, AppLockState>,
+    state: native_host::State<'_, AppLockState>,
     passcode: SecretString,
 ) -> Result<bool, String> {
     state.unlock(passcode).await
 }
 
-#[tauri::command]
-pub async fn lock_app(state: tauri::State<'_, AppLockState>) -> Result<AppLockStatus, String> {
+#[native_host::command]
+pub async fn lock_app(state: native_host::State<'_, AppLockState>) -> Result<AppLockStatus, String> {
     state.lock().await
 }
 

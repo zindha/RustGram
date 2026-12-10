@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::Emitter;
+use native_host::Emitter;
 use vaegram::raw::{base, functions, types};
 use vaegram::Client;
 
@@ -60,10 +60,10 @@ fn secure_id() -> Result<i64, String> {
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn queue_media(
-    state: tauri::State<'_, Arc<TelegramState>>,
-    app: tauri::AppHandle,
+    state: native_host::State<'_, Arc<TelegramState>>,
+    app: native_host::AppHandle,
     account_id: String,
     chat_id: String,
     client_id: String,
@@ -254,7 +254,7 @@ async fn upload_file(
     client: &Client,
     item: &StoredOutbox,
     asset: &MediaAsset,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
 ) -> Result<base::InputFile, SendFailure> {
     if asset.size <= 0 {
         return Err(local_failure());
@@ -492,7 +492,7 @@ pub(super) async fn prepare(
     state: &TelegramState,
     client: &Client,
     item: &StoredOutbox,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
 ) -> Result<PreparedUpload, SendFailure> {
     validate_album(item.item.media.iter().map(|item| item.kind.as_str()))
         .map_err(|_| local_failure())?;

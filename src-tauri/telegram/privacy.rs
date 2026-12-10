@@ -229,9 +229,9 @@ fn sdk_error(error: vaegram::Error) -> String {
     map_error(&error).message.to_owned()
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_account_privacy_setting(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     key: String,
 ) -> Result<PrivacySetting, String> {
@@ -244,9 +244,9 @@ pub async fn get_account_privacy_setting(
     })
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_all_account_privacy_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<Vec<PrivacySetting>, String> {
     let client = client_for(&state, &account_id).await?;
@@ -262,9 +262,9 @@ pub async fn get_all_account_privacy_settings(
     Ok(result)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_account_privacy_setting(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     key: String,
     rules: Vec<PrivacyRuleDto>,
@@ -297,9 +297,9 @@ async fn read_json<T: for<'de> Deserialize<'de>>(
         .transpose()
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_ghost_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<GhostSettings, String> {
     require_account(&state, &account_id).await?;
@@ -310,9 +310,9 @@ pub async fn get_ghost_settings(
     )
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_ghost_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     settings: GhostSettings,
 ) -> Result<GhostSettings, String> {
@@ -360,18 +360,18 @@ fn parse_proxy(link: &str) -> Result<Proxy, String> {
     Ok(proxy)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_proxy_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
 ) -> Result<ProxySettings, String> {
     Ok(read_json::<ProxySettings>(&state.local_pool, PROXY_KEY)
         .await?
         .unwrap_or_default())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_proxy_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     link: Option<String>,
 ) -> Result<ProxySettings, String> {
     let link = link.unwrap_or_default();
@@ -394,9 +394,9 @@ pub async fn set_proxy_settings(
     Ok(settings)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_proxy_status(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
 ) -> Result<Option<ProxyStatus>, String> {
     let settings = read_json::<ProxySettings>(&state.local_pool, PROXY_KEY)
         .await?
@@ -419,9 +419,9 @@ pub(crate) async fn configured_proxy(pool: &SqlitePool) -> Result<Option<Proxy>,
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_connection_diagnostics(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<Diagnostics, String> {
     require_account(&state, &account_id).await?;

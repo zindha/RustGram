@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use native_host::State;
 use vaegram::{
     enums::ReportReason,
     types::{Chat, InputPhoneContact, User},
@@ -250,7 +250,7 @@ fn user_profiles(users: Vec<User>) -> Vec<ManagedProfile> {
         .collect()
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_user_profile(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -262,7 +262,7 @@ pub async fn get_user_profile(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_chat_profile(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -274,7 +274,7 @@ pub async fn get_chat_profile(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_my_profile(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -285,7 +285,7 @@ pub async fn get_my_profile(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn update_my_profile(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -326,7 +326,7 @@ pub async fn update_my_profile(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_my_username(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -343,7 +343,7 @@ pub async fn set_my_username(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn check_username(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -354,7 +354,7 @@ pub async fn check_username(
     client.check_username("me", name).await.map_err(sdk_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn resolve_username(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -369,7 +369,7 @@ pub async fn resolve_username(
     full_profile(&state, &account_id, &client, chat).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_contacts(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -379,7 +379,7 @@ pub async fn list_contacts(
     Ok(user_profiles(users))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn search_contacts(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -418,7 +418,7 @@ pub async fn search_contacts(
     Ok(user_profiles(users))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn add_contact(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -445,7 +445,7 @@ pub async fn add_contact(
     request.await.map_err(sdk_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn delete_contacts(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -463,7 +463,7 @@ pub async fn delete_contacts(
 }
 
 // The caller supplies the entire explicit import; no OS address book is read.
-#[tauri::command]
+#[native_host::command]
 pub async fn import_phone_contacts(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -486,7 +486,7 @@ pub async fn import_phone_contacts(
     Ok(user_profiles(users))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_blocked(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -530,7 +530,7 @@ pub async fn list_blocked(
     })
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn block_user(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -541,7 +541,7 @@ pub async fn block_user(
     client.block_user(id).await.map_err(sdk_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn unblock_user(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -560,7 +560,7 @@ async fn report(client: &Client, id: i64, reason: ReportReason) -> Result<(), St
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn report_user(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -573,7 +573,7 @@ pub async fn report_user(
     report(&client, id, reason).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn report_chat(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,

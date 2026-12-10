@@ -170,7 +170,7 @@ impl TelegramState {
         chat: Option<&str>,
         query: &str,
         limit: u16,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Vec<SearchHit>, ApiError> {
         let query = validate_query(query)?;
         let limit = validate_limit(limit, 50)?;
@@ -226,7 +226,7 @@ impl TelegramState {
         chat_id: &str,
         message_id: i32,
         limit: u16,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Vec<ConversationMessage>, ApiError> {
         let chat_id = validate_chat_id(chat_id)?;
         let limit = validate_limit(limit, 100)?;
@@ -270,7 +270,7 @@ impl TelegramState {
         &self,
         account: &str,
         chat_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Vec<ConversationMessage>, ApiError> {
         let chat_id = validate_chat_id(chat_id)?;
         let client = self.search_client(account).await?;
@@ -293,7 +293,7 @@ impl TelegramState {
         &self,
         account: &str,
         link: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ResolvedMessageLink, ApiError> {
         let parsed = parse_message_link(link)?;
         let (chat_id, message_id) = match parsed {

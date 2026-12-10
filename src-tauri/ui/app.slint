@@ -1,0 +1,86 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "RustGram";
+    width: 460px;
+    height: 560px;
+
+    in-out property <string> status: "Enter your phone number to sign in.";
+    in-out property <string> error;
+    in-out property <string> phone;
+    in-out property <string> code;
+    in-out property <string> password;
+    in-out property <bool> busy: false;
+
+    callback submit(string, string);
+    callback check-session();
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+
+        Text {
+            text: "RustGram";
+            font-size: 28px;
+            font-weight: 700;
+        }
+
+        Text {
+            text: root.status;
+            wrap: word-wrap;
+            color: #555555;
+        }
+
+        Text { text: "Phone number"; font-weight: 600; }
+        LineEdit {
+            text: root.phone;
+            placeholder-text: "+1234567890";
+            enabled: !root.busy;
+            edited(value) => { root.phone = value; }
+        }
+        Button {
+            text: "Send code";
+            enabled: !root.busy && root.phone != "";
+            clicked => { root.submit("phone", root.phone); }
+        }
+
+        Text { text: "Verification code"; font-weight: 600; }
+        LineEdit {
+            text: root.code;
+            enabled: !root.busy;
+            edited(value) => { root.code = value; }
+        }
+        Button {
+            text: "Submit code";
+            enabled: !root.busy && root.code != "";
+            clicked => { root.submit("code", root.code); }
+        }
+
+        Text { text: "Two-step password"; font-weight: 600; }
+        LineEdit {
+            text: root.password;
+            input-type: InputType.password;
+            enabled: !root.busy;
+            edited(value) => { root.password = value; }
+        }
+        Button {
+            text: "Submit password";
+            enabled: !root.busy && root.password != "";
+            clicked => { root.submit("password", root.password); }
+        }
+
+        Button {
+            text: "Check saved session";
+            enabled: !root.busy;
+            clicked => { root.check-session(); }
+        }
+
+        ScrollView {
+            Text {
+                text: root.error;
+                color: #b42318;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

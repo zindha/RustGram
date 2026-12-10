@@ -4,7 +4,7 @@ use std::path::Path;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
-use tauri::Manager;
+use native_host::Manager;
 use zeroize::Zeroizing;
 
 use super::key::{protect, unprotect};
@@ -187,37 +187,37 @@ fn validate_path(path: &Path, must_exist: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn get_appearance_settings(state: tauri::State<'_, AppearanceState>) -> Result<AppearanceSettings, String> {
+#[native_host::command]
+pub async fn get_appearance_settings(state: native_host::State<'_, AppearanceState>) -> Result<AppearanceSettings, String> {
     state.get().await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_appearance_settings(
-    state: tauri::State<'_, AppearanceState>,
+    state: native_host::State<'_, AppearanceState>,
     settings: AppearanceSettings,
 ) -> Result<AppearanceSettings, String> {
     state.set(settings).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn export_appearance_settings(
-    state: tauri::State<'_, AppearanceState>,
+    state: native_host::State<'_, AppearanceState>,
     path: String,
 ) -> Result<(), String> {
     state.export(Path::new(&path)).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn import_appearance_settings(
-    state: tauri::State<'_, AppearanceState>,
+    state: native_host::State<'_, AppearanceState>,
     path: String,
 ) -> Result<AppearanceSettings, String> {
     state.import(Path::new(&path)).await
 }
 
-#[tauri::command]
-pub async fn export_theme_link(state: tauri::State<'_, AppearanceState>) -> Result<String, String> {
+#[native_host::command]
+pub async fn export_theme_link(state: native_host::State<'_, AppearanceState>) -> Result<String, String> {
     theme_link(&state.get().await?)
 }
 
@@ -246,22 +246,22 @@ fn parse_theme_link(link: &str) -> Result<AppearanceSettings, String> {
     Ok(settings)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn import_theme_link(
-    state: tauri::State<'_, AppearanceState>,
+    state: native_host::State<'_, AppearanceState>,
     link: String,
 ) -> Result<AppearanceSettings, String> {
     let settings = parse_theme_link(&link)?;
     state.set(settings).await
 }
 
-#[tauri::command]
-pub fn set_app_icon(window: tauri::Window, pack: String) -> Result<(), String> {
+#[native_host::command]
+pub fn set_app_icon(window: native_host::Window, pack: String) -> Result<(), String> {
     super::appearance_icons::apply(window.app_handle(), &pack)
 }
 
-#[tauri::command]
-pub fn update_app_shortcut(window: tauri::Window, pack: String) -> Result<(), String> {
+#[native_host::command]
+pub fn update_app_shortcut(window: native_host::Window, pack: String) -> Result<(), String> {
     super::appearance_icons::install_shortcut(window.app_handle(), &pack)
 }
 

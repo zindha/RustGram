@@ -26,9 +26,9 @@ pub(crate) struct MediaStage {
     pub(crate) bytes: Zeroizing<Vec<u8>>,
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn begin_media_stage(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     name: String,
     mime_type: String,
@@ -57,9 +57,9 @@ pub async fn begin_media_stage(
     Ok(token)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn append_media_stage_chunk(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     token: String,
     bytes: Vec<u8>,
@@ -87,9 +87,9 @@ pub async fn append_media_stage_chunk(
     Ok(())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn finish_media_stage(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     token: String,
 ) -> Result<MediaAsset, String> {
@@ -116,9 +116,9 @@ pub async fn finish_media_stage(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn cancel_media_stage(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     token: String,
 ) -> Result<(), String> {
@@ -814,9 +814,9 @@ impl TelegramState {
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn read_media_chunk(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     asset_id: String,
     offset: u64,
@@ -826,16 +826,16 @@ pub async fn read_media_chunk(
         .media_read(&account_id, &asset_id, offset, length)
         .await
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn get_media_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<MediaSettings, String> {
     state.media_settings_get(&account_id).await
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn set_media_settings(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     settings: MediaSettings,
 ) -> Result<MediaSettings, String> {
@@ -845,9 +845,9 @@ pub async fn set_media_settings(
     sqlx::query("INSERT INTO media_settings VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET settings=excluded.settings").bind(&account_id).bind(serde_json::to_string(&settings).map_err(|_|"Local media storage could not complete the operation".to_string())?).execute(&state.local_pool).await.map_err(|_|"Local media storage could not complete the operation".to_string())?;
     Ok(settings)
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn media_cache_usage(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<MediaUsage, String> {
     state.require_cached_account(&account_id).await?;
@@ -858,16 +858,16 @@ pub async fn media_cache_usage(
         pinned_bytes: r.get("pinned"),
     })
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn clear_media_cache(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
 ) -> Result<ClearedMedia, String> {
     state.media_clear_cache(&account_id).await
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_wallpaper(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     chat_id: String,
     asset_id: Option<String>,
@@ -892,9 +892,9 @@ pub async fn set_chat_wallpaper(
     }
     Ok(())
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn get_chat_wallpaper(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     chat_id: String,
 ) -> Result<Option<MediaAsset>, String> {
@@ -913,9 +913,9 @@ pub async fn get_chat_wallpaper(
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn stage_media(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     path: String,
     kind: String,
@@ -931,9 +931,9 @@ pub async fn stage_media(
         )
         .await
 }
-#[tauri::command]
+#[native_host::command]
 pub async fn stage_media_bytes(
-    state: tauri::State<'_, Arc<TelegramState>>,
+    state: native_host::State<'_, Arc<TelegramState>>,
     account_id: String,
     name: String,
     mime_type: String,

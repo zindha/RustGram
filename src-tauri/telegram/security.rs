@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
+use native_host::Emitter;
 use vaegram::raw::{base, functions};
 use vaegram::storage::Storage;
 use vaegram::types::User;
@@ -151,7 +151,7 @@ fn now_seconds() -> i64 {
         .min(i64::MAX as u64) as i64
 }
 
-fn emit_qr(app: &tauri::AppHandle, flow_id: &str, event: QrLoginEvent) {
+fn emit_qr(app: &native_host::AppHandle, flow_id: &str, event: QrLoginEvent) {
     if let Err(error) = app.emit("telegram://login_qr", &event) {
         eprintln!("[telegram] QR login event delivery: {error}");
     }
@@ -327,7 +327,7 @@ impl TelegramState {
 
     pub async fn start_qr_login(
         self: &std::sync::Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<QrLoginInfo, ApiError> {
         let signed_in = self.signed_in_accounts().await?;
         if signed_in.len() >= 10 {
@@ -485,7 +485,7 @@ impl TelegramState {
         self: &std::sync::Arc<Self>,
         flow_id: &str,
         user: &User,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<String, ApiError> {
         let flow = {
             let mut guard = self.login.lock().await;

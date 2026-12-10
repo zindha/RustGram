@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::io::Write as _;
-use tauri::Emitter;
+use native_host::Emitter;
 use tokio::task::JoinHandle;
 use vaegram::Client;
 
@@ -409,12 +409,12 @@ impl ProgressThrottle {
     }
 }
 
-fn emit(app: &tauri::AppHandle, item: &DownloadItem) {
+fn emit(app: &native_host::AppHandle, item: &DownloadItem) {
     let _ = app.emit("telegram://download", item);
 }
 
 impl DownloadManager {
-    fn spawn(self: &Arc<Self>, entry: &mut Entry, client: Client, app: tauri::AppHandle) {
+    fn spawn(self: &Arc<Self>, entry: &mut Entry, client: Client, app: native_host::AppHandle) {
         let manager = Arc::downgrade(self);
         let item = entry.item.clone();
         let generation = entry.generation;
@@ -453,7 +453,7 @@ fn update(
     manager: &Weak<DownloadManager>,
     key: &(String, String),
     generation: u64,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
     change: impl FnOnce(&mut Entry),
 ) -> bool {
     let Some(manager) = manager.upgrade() else {
@@ -484,7 +484,7 @@ async fn download(
     document_id: i64,
     client: &Client,
     item: &DownloadItem,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
 ) -> Result<(), String> {
     let destination = PathBuf::from(&item.destination);
     let directory = destination.parent().expect("validated destination");
@@ -605,7 +605,7 @@ impl TelegramState {
         chat_id: &str,
         message_id: i32,
         save_dir: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<DownloadItem, String> {
         let chat = validate_chat_id(chat_id).map_err(|error| error.message.to_owned())?;
         validate_message_id(message_id)?;
@@ -665,7 +665,7 @@ impl TelegramState {
         &self,
         account_id: &str,
         download_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<DownloadItem, String> {
         self.require_cached_account(account_id).await?;
         let _control = self.downloads.control.lock().await;
@@ -705,7 +705,7 @@ impl TelegramState {
         &self,
         account_id: &str,
         download_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<DownloadItem, String> {
         self.require_cached_account(account_id).await?;
         let _control = self.downloads.control.lock().await;
@@ -733,7 +733,7 @@ impl TelegramState {
         &self,
         account_id: &str,
         download_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<DownloadItem, String> {
         let _control = self.downloads.control.lock().await;
         let client = self

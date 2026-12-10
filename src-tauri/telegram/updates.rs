@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::Emitter;
+use native_host::Emitter;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use vaegram::enums::{ChatAction, ClientEvent, UserStatus};
@@ -112,7 +112,7 @@ impl SyncService {
         &self,
         state: Arc<TelegramState>,
         account_id: String,
-        app: tauri::AppHandle,
+        app: native_host::AppHandle,
     ) -> Result<(), String> {
         let generation = self.generation.load(Ordering::Acquire);
         let _gate = self.start_gate.lock().await;
@@ -195,7 +195,7 @@ impl Drop for SyncService {
 struct Context {
     state: Weak<TelegramState>,
     account_id: String,
-    app: tauri::AppHandle,
+    app: native_host::AppHandle,
     signals: Arc<Signals>,
     active: AtomicBool,
     revision: AtomicI64,
@@ -684,7 +684,7 @@ struct PresenceEvent {
     until: Option<i64>,
 }
 
-fn emit_presence(app: &tauri::AppHandle, event: PresenceEvent) {
+fn emit_presence(app: &native_host::AppHandle, event: PresenceEvent) {
     if let Err(error) = app.emit("telegram://presence", event) {
         eprintln!("Could not emit Telegram presence: {error}");
     }

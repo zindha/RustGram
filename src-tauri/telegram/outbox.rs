@@ -204,7 +204,7 @@ impl OutboxRuntime {
         &self,
         state: Arc<TelegramState>,
         account: String,
-        app: tauri::AppHandle,
+        app: native_host::AppHandle,
     ) -> Result<(), String> {
         let generation = self.generation.load(Ordering::Acquire);
         let _gate = self.gate.lock().await;
@@ -288,7 +288,7 @@ impl Drop for OutboxRuntime {
 async fn run(
     state: Weak<TelegramState>,
     account: &str,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
     notify: Arc<Notify>,
 ) -> Result<(), String> {
     {
@@ -405,7 +405,7 @@ async fn run(
 impl TelegramState {
     pub(super) fn outbox_control(
         &self,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
         account: &str,
         change: ConversationChange,
     ) {
@@ -424,7 +424,7 @@ impl TelegramState {
 
     pub(super) fn emit_outbox(
         &self,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
         account: &str,
         items: Vec<OutboxItem>,
     ) {
@@ -433,7 +433,7 @@ impl TelegramState {
         }
     }
 
-    async fn pause_outbox_account(&self, account: &str, app: &tauri::AppHandle) {
+    async fn pause_outbox_account(&self, account: &str, app: &native_host::AppHandle) {
         if let Err(error) = self.cache.mark_needs_login(account).await {
             eprintln!("[outbox] could not invalidate the saved session: {error}");
         }
@@ -450,7 +450,7 @@ impl TelegramState {
         self.stop_account(account);
     }
 
-    pub(super) async fn note_outbox_cache(&self, account: &str, app: &tauri::AppHandle) {
+    pub(super) async fn note_outbox_cache(&self, account: &str, app: &native_host::AppHandle) {
         match self.outbox.mark_cached_from_cache(account, now()).await {
             Ok(items) => self.emit_outbox(app, account, items),
             Err(error) => eprintln!("[outbox] cache batch handoff could not be recorded: {error}"),
@@ -462,7 +462,7 @@ impl TelegramState {
         account: &str,
         random_id: i64,
         message_id: i32,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) {
         match self
             .outbox
@@ -483,7 +483,7 @@ impl TelegramState {
     async fn materialize_outbox(
         &self,
         stored: &StoredOutbox,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), String> {
         let item = &stored.item;
         if item.cache_synced || item.state != OutboxStatus::Sent {
@@ -580,7 +580,7 @@ impl TelegramState {
     async fn materialize_media_outbox(
         &self,
         stored: &StoredOutbox,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), String> {
         let item = &stored.item;
         let ids: Vec<i32> = item
@@ -647,7 +647,7 @@ impl TelegramState {
         schedule_date: Option<i64>,
         send_when_online: bool,
         format: Option<&str>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<OutboxItem, ApiError> {
         let text = super::messaging::parse_text(&text, format)?;
         let entities = super::messaging::project_entities(&text.entities());
@@ -722,7 +722,7 @@ impl TelegramState {
         &self,
         account: &str,
         client_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<OutboxItem, String> {
         self.require_cached_account(account).await?;
         let item = self.outbox.retry(account, client_id, now()).await?;
@@ -735,7 +735,7 @@ impl TelegramState {
         &self,
         account: &str,
         client_id: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<OutboxItem, String> {
         self.require_cached_account(account).await?;
         let item = self.outbox.cancel(account, client_id, now()).await?;

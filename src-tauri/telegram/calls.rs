@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
 use serde::Serialize;
-use tauri::Emitter;
+use native_host::Emitter;
 use vaegram::raw::{base, functions, types};
 use vaegram::types::RawUpdate;
 use vaegram::Client;
@@ -21,7 +21,7 @@ macro_rules! ntg_run {
         async {
             let ntg = $runtime.ntg.clone();
             let handle = $runtime.handle.clone();
-            tauri::async_runtime::spawn_blocking(move || {
+            native_host::async_runtime::spawn_blocking(move || {
                 let $ntg = ntg.lock().unwrap_or_else(|error| error.into_inner());
                 handle.block_on($body)
             })
@@ -73,7 +73,7 @@ struct Peer {
 }
 
 pub struct CallRuntime {
-    app: tauri::AppHandle,
+    app: native_host::AppHandle,
     client: Client,
     ntg: Arc<StdMutex<ntgcalls::NTgCalls>>,
     handle: tokio::runtime::Handle,
@@ -375,7 +375,7 @@ impl CallManager {
         &self,
         account: &str,
         client: &Client,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Arc<CallRuntime>, String> {
         if let Some(runtime) = self.runtime(account) {
             return Ok(runtime);
@@ -399,7 +399,7 @@ impl CallManager {
         let weak = Arc::downgrade(&runtime);
         ntg.on_signaling_data(move |_user_id, data| {
             if let Some(runtime) = weak.upgrade() {
-                tauri::async_runtime::spawn(async move { runtime.send_signaling(data).await });
+                native_host::async_runtime::spawn(async move { runtime.send_signaling(data).await });
             }
         });
         let weak = Arc::downgrade(&runtime);
@@ -772,7 +772,7 @@ impl TelegramState {
         account: &str,
         user_id: i64,
         video: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<CallSnapshot, String> {
         let client = self
             .authorized_client(account)

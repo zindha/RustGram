@@ -317,7 +317,7 @@ impl TelegramState {
         message_id: i32,
         text: &str,
         format: Option<&str>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationMessage, ApiError> {
         let chat_id = validate_chat_id(chat)?;
         validate_reply(Some(message_id))?;
@@ -404,7 +404,7 @@ impl TelegramState {
         message_id: i32,
         emoji: &str,
         active: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationMessage, ApiError> {
         let chat_id = validate_chat_id(chat)?;
         validate_reply(Some(message_id))?;
@@ -477,7 +477,7 @@ impl TelegramState {
         chat: &str,
         message_id: i32,
         for_everyone: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
         let chat_id = validate_chat_id(chat)?;
         validate_reply(Some(message_id))?;
@@ -504,7 +504,7 @@ impl TelegramState {
         &self,
         account: &str,
         chat: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Option<ConversationMessage>, ApiError> {
         let chat_id = validate_chat_id(chat)?;
         let client = self.messaging_client(account).await?;
@@ -520,7 +520,7 @@ impl TelegramState {
         chat: &str,
         message_id: i32,
         pinned: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
         let chat_id = validate_chat_id(chat)?;
         validate_reply(Some(message_id))?;

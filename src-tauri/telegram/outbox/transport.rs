@@ -41,7 +41,7 @@ pub async fn prepare_with_media(
     state: &crate::telegram::TelegramState,
     client: &Client,
     item: &StoredOutbox,
-    app: &tauri::AppHandle,
+    app: &native_host::AppHandle,
 ) -> Result<PreparedSend, SendFailure> {
     if item.item.media.is_empty() {
         return prepare(client, item).await;

@@ -218,7 +218,7 @@ impl TelegramState {
         &self,
         account: &str,
         chat: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
         update: impl FnOnce(&mut ConversationChat) + Send,
     ) -> Result<ConversationChat, String> {
         let (row, events) = self.cache.update_chat_flags(account, chat, update).await?;
@@ -231,7 +231,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         pinned: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         let id = self.organization_chat(account, chat).await?;
         let client = self
@@ -263,7 +263,7 @@ impl TelegramState {
         chat: &str,
         muted: bool,
         until: Option<i64>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         let id = self.organization_chat(account, chat).await?;
         let until = if muted {
@@ -304,7 +304,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         archived: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         let id = self.organization_chat(account, chat).await?;
         let client = self
@@ -332,7 +332,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         favorite: bool,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         self.organization_chat(account, chat).await?;
         self.commit_chat_flags(account, chat, app, |row| row.is_favorite = favorite)
@@ -343,7 +343,7 @@ impl TelegramState {
         &self,
         account: &str,
         chat: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         let id = self.organization_chat(account, chat).await?;
         let client = self
@@ -367,7 +367,7 @@ impl TelegramState {
         &self,
         account: &str,
         chat: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationChat, String> {
         let id = self.organization_chat(account, chat).await?;
         let client = self

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
-use tauri::State;
+use native_host::State;
 use vaegram::raw::{base, functions, types, Serializable};
 use vaegram::types::{Media, Message};
 
@@ -1348,7 +1348,7 @@ impl TelegramState {
     }
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_message_media(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1360,7 +1360,7 @@ pub async fn get_message_media(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn cache_message_media(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1373,7 +1373,7 @@ pub async fn cache_message_media(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_media_gallery(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1386,7 +1386,7 @@ pub async fn get_media_gallery(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_sticker_packs(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1405,7 +1405,7 @@ pub async fn list_sticker_packs(
         .collect())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn search_media_catalog(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1419,7 +1419,7 @@ pub async fn search_media_catalog(
         .await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn cache_catalog_media(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1428,7 +1428,7 @@ pub async fn cache_catalog_media(
     state.cache_catalog(&account_id, &item, false).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn stage_catalog_media(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,
@@ -1437,7 +1437,7 @@ pub async fn stage_catalog_media(
     state.cache_catalog(&account_id, &item, true).await
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_media_favorite(
     state: State<'_, Arc<TelegramState>>,
     account_id: String,

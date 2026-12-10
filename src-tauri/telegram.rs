@@ -34,6 +34,12 @@ use crate::local_data::session_storage::SqliteSessionStorage;
 #[serde(transparent)]
 pub struct SecretString(String);
 
+impl SecretString {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+}
+
 struct ApiCredentials {
     api_id: i32,
     api_hash: SecretString,
@@ -105,16 +111,27 @@ pub enum LoginRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
-enum LoginStatus {
+pub enum LoginStatus {
     Phone,
     Code,
     Password,
     Authenticated,
 }
 
+impl LoginStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Phone => "Phone number required",
+            Self::Code => "Verification code required",
+            Self::Password => "Two-step password required",
+            Self::Authenticated => "Signed in",
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct LoginResponse {
-    status: LoginStatus,
+    pub status: LoginStatus,
 }
 
 enum PendingLogin {
@@ -258,7 +275,7 @@ impl TelegramState {
         &self,
         account: &str,
         policy: crate::local_data::retention::RetentionPolicy,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<crate::local_data::retention::LocalDataSettings, String> {
         let _gate = self.local_data_gate.lock().await;
         self.require_cached_account(account).await?;
@@ -285,7 +302,7 @@ impl TelegramState {
     pub async fn clear_cached_history(
         &self,
         account: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<crate::local_data::retention::LocalDataClearResult, String> {
         let _gate = self.local_data_gate.lock().await;
         self.require_cached_account(account).await?;
@@ -404,7 +421,7 @@ impl TelegramState {
         self: &Arc<Self>,
         flow: LoginFlow,
         user: &User,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
         if user.id <= 0 {
             return Err(ApiError::new(
@@ -474,7 +491,7 @@ impl TelegramState {
     pub async fn login(
         self: &Arc<Self>,
         request: LoginRequest,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<LoginResponse, ApiError> {
         match &request {
             LoginRequest::Status => {}
@@ -713,7 +730,7 @@ impl TelegramState {
     pub async fn logout(
         self: &Arc<Self>,
         account: &str,
-        _app: &tauri::AppHandle,
+        _app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
         let runtime = self.runtime(account).await?;
         let client = self.client_for(account).await?;
@@ -755,7 +772,7 @@ impl TelegramState {
     pub(super) async fn start_runtime(
         self: &Arc<Self>,
         account: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), String> {
         let runtime = self
             .runtime(account)
@@ -773,7 +790,7 @@ impl TelegramState {
 
     pub async fn start_all_accounts(
         self: &Arc<Self>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), String> {
         for account in self
             .signed_in_accounts()

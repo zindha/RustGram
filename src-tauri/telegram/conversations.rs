@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tauri::Emitter;
+use native_host::Emitter;
 use vaegram::types::{Chat, Message, User};
 use vaegram::Client;
 
@@ -158,7 +158,7 @@ pub(super) fn project_chat(account: &str, chat: &Chat) -> ConversationChat {
     }
 }
 
-pub(super) fn emit_events(app: &tauri::AppHandle, events: Vec<ConversationEvent>) {
+pub(super) fn emit_events(app: &native_host::AppHandle, events: Vec<ConversationEvent>) {
     for event in events {
         if let Err(error) = app.emit("telegram://conversation", &event) {
             eprintln!("[telegram] conversation event delivery: {error}");
@@ -273,7 +273,7 @@ impl TelegramState {
     pub(super) async fn conversation_error(
         &self,
         account: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
         error: &vaegram::Error,
     ) -> ApiError {
         eprintln!("[telegram] conversation request: {error:?}");
@@ -298,7 +298,7 @@ impl TelegramState {
 
     async fn emit_control(
         &self,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
         account: &str,
         change: ConversationChange,
     ) {
@@ -336,7 +336,7 @@ impl TelegramState {
         &self,
         client: &Client,
         account: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), String> {
         for archived in [false, true] {
             // Observe before each folder's first RPC: later live commits win.
@@ -404,7 +404,7 @@ impl TelegramState {
     pub async fn refresh_chats(
         &self,
         account: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<Vec<ConversationChat>, ApiError> {
         let client = self.sync_client(account).await?;
         self.sync_dialogs(&client, account, app)
@@ -422,7 +422,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         before: Option<i32>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<MessagePage, ApiError> {
         let id = validate_chat_id(chat)?;
         if before.is_some_and(|id| id <= 0) {
@@ -464,7 +464,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         max_id: i32,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
         let id = validate_chat_id(chat)?;
         if max_id <= 0 {
@@ -498,7 +498,7 @@ impl TelegramState {
     pub async fn init_updates(
         self: &Arc<Self>,
         account: &str,
-        app: tauri::AppHandle,
+        app: native_host::AppHandle,
     ) -> Result<(), String> {
         self.require_cached_account(account).await?;
         self.start_runtime(account, &app).await?;
@@ -534,7 +534,7 @@ impl TelegramState {
         &self,
         account: &str,
         message: &Message,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) {
         match self
             .cache
@@ -560,7 +560,7 @@ impl TelegramState {
 
     pub fn refresh_forwarded(
         self: &Arc<Self>,
-        app: tauri::AppHandle,
+        app: native_host::AppHandle,
         account: String,
         chat: String,
         message_id: i32,

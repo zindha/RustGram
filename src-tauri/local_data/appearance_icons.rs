@@ -1,4 +1,4 @@
-use tauri::Manager;
+use native_host::Manager;
 
 const TRAY_ID: &str = "rustgram-appearance";
 
@@ -23,20 +23,20 @@ fn icon_pack(pack: &str) -> Result<IconPack, String> {
 
 /// Applies only RustGram's own window, taskbar, and tray surfaces. It never
 /// enumerates or edits shortcuts; Start menu updates require an explicit command.
-pub fn apply(app: &tauri::AppHandle, pack: &str) -> Result<(), String> {
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+pub fn apply(app: &native_host::AppHandle, pack: &str) -> Result<(), String> {
+    use native_host::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let artwork = icon_pack(pack)?;
     let window = app.get_webview_window("main")
         .ok_or_else(|| "The main window is unavailable.".to_owned())?;
-    window.set_icon(tauri::image::Image::new(artwork.rgba, 64, 64))
+    window.set_icon(native_host::image::Image::new(artwork.rgba, 64, 64))
         .map_err(|_| "Could not apply the window/taskbar icon.".to_owned())?;
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        tray.set_icon(Some(tauri::image::Image::new(artwork.rgba, 64, 64)))
+        tray.set_icon(Some(native_host::image::Image::new(artwork.rgba, 64, 64)))
             .map_err(|_| "Could not apply the tray icon.".to_owned())?;
     } else {
         TrayIconBuilder::with_id(TRAY_ID)
-            .icon(tauri::image::Image::new(artwork.rgba, 64, 64))
+            .icon(native_host::image::Image::new(artwork.rgba, 64, 64))
             .tooltip("RustGram")
             .on_tray_icon_event(|tray, event| {
                 if matches!(event,
@@ -62,7 +62,7 @@ pub fn apply(app: &tauri::AppHandle, pack: &str) -> Result<(), String> {
 /// Creates or updates RustGram's owned Start menu shortcut. This is deliberately
 /// separate from `apply` so changing a display setting never silently mutates the
 /// user's Start menu. Installer and user-pinned shortcuts are never modified.
-pub fn install_shortcut(app: &tauri::AppHandle, pack: &str) -> Result<(), String> {
+pub fn install_shortcut(app: &native_host::AppHandle, pack: &str) -> Result<(), String> {
     let artwork = icon_pack(pack)?;
     #[cfg(windows)]
     {

@@ -116,7 +116,7 @@ impl TelegramState {
         multiple: bool,
         correct: Option<Vec<u32>>,
         explanation: Option<String>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<ConversationMessage, ApiError> {
         validate_poll(question, &options, correct.as_deref())?;
         let chat_id = validate_chat_id(chat)?;
@@ -164,7 +164,7 @@ impl TelegramState {
         chat: &str,
         message_id: i32,
         positions: Vec<u32>,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<PollView, ApiError> {
         if message_id <= 0 || positions.is_empty() {
             return Err(ApiError::new(
@@ -205,7 +205,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         message_id: i32,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<PollView, ApiError> {
         if message_id <= 0 {
             return Err(ApiError::new(
@@ -228,7 +228,7 @@ impl TelegramState {
         chat: &str,
         message_id: i32,
         option: &str,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<PollView, ApiError> {
         let option = option.trim();
         if option.is_empty() || option.encode_utf16().count() > 100 {
@@ -259,7 +259,7 @@ impl TelegramState {
         account: &str,
         chat: &str,
         message_id: i32,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) -> Result<PollView, ApiError> {
         if message_id <= 0 {
             return Err(ApiError::new("invalid_message_id", "Choose a valid poll message."));
@@ -298,7 +298,7 @@ impl TelegramState {
         account: &str,
         chat_id: i64,
         message_id: i32,
-        app: &tauri::AppHandle,
+        app: &native_host::AppHandle,
     ) {
         let Ok(client) = self.poll_client(account).await else { return };
         if let Ok(messages) = client.get_messages(chat_id, &[message_id]).await {

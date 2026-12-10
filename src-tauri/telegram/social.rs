@@ -7,7 +7,7 @@ use vaegram::types::{
 };
 use vaegram::{Client, Error};
 
-type AccountState<'a> = tauri::State<'a, Arc<TelegramState>>;
+type AccountState<'a> = native_host::State<'a, Arc<TelegramState>>;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -566,7 +566,7 @@ fn member_matches(member: &ChatMember, filter: &str, query: &str) -> bool {
                 .is_some_and(|name| name.to_lowercase().contains(query)))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn create_group(
     state: AccountState<'_>,
     account_id: String,
@@ -586,7 +586,7 @@ pub async fn create_group(
     Ok(map_chat(&account_id, &created.chat))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn create_channel(
     state: AccountState<'_>,
     account_id: String,
@@ -608,7 +608,7 @@ pub async fn create_channel(
     Ok(map_chat(&account_id, &chat))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn join_chat(
     state: AccountState<'_>,
     account_id: String,
@@ -620,7 +620,7 @@ pub async fn join_chat(
     Ok(map_chat(&account_id, &chat))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_chat_details(
     state: AccountState<'_>,
     account_id: String,
@@ -632,7 +632,7 @@ pub async fn get_chat_details(
     Ok(map_chat(&account_id, &chat))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn leave_chat(
     state: AccountState<'_>,
     account_id: String,
@@ -643,7 +643,7 @@ pub async fn leave_chat(
     client.leave_chat(chat_id).await.map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_title(
     state: AccountState<'_>,
     account_id: String,
@@ -659,7 +659,7 @@ pub async fn set_chat_title(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_description(
     state: AccountState<'_>,
     account_id: String,
@@ -677,7 +677,7 @@ pub async fn set_chat_description(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_username(
     state: AccountState<'_>,
     account_id: String,
@@ -700,7 +700,7 @@ pub async fn set_chat_username(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_slow_mode(
     state: AccountState<'_>,
     account_id: String,
@@ -720,7 +720,7 @@ pub async fn set_chat_slow_mode(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn set_chat_permissions(
     state: AccountState<'_>,
     account_id: String,
@@ -738,7 +738,7 @@ pub async fn set_chat_permissions(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_members(
     state: AccountState<'_>,
     account_id: String,
@@ -808,7 +808,7 @@ pub async fn list_members(
     })
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_administrators(
     state: AccountState<'_>,
     account_id: String,
@@ -826,7 +826,7 @@ pub async fn list_administrators(
         .collect())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn add_members(
     state: AccountState<'_>,
     account_id: String,
@@ -856,7 +856,7 @@ pub async fn add_members(
     Ok(failed)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn remove_member(
     state: AccountState<'_>,
     account_id: String,
@@ -879,7 +879,7 @@ pub async fn remove_member(
     })
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn promote_member(
     state: AccountState<'_>,
     account_id: String,
@@ -901,7 +901,7 @@ pub async fn promote_member(
     request.await.map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn demote_member(
     state: AccountState<'_>,
     account_id: String,
@@ -917,7 +917,7 @@ pub async fn demote_member(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn restrict_member(
     state: AccountState<'_>,
     account_id: String,
@@ -952,7 +952,7 @@ pub async fn restrict_member(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn ban_member(
     state: AccountState<'_>,
     account_id: String,
@@ -980,7 +980,7 @@ pub async fn ban_member(
     Ok(())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn unban_member(
     state: AccountState<'_>,
     account_id: String,
@@ -997,7 +997,7 @@ pub async fn unban_member(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_primary_invite_link(
     state: AccountState<'_>,
     account_id: String,
@@ -1019,7 +1019,7 @@ pub struct InviteQr {
     pub svg: String,
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn get_invite_qr(
     state: AccountState<'_>,
     account_id: String,
@@ -1040,7 +1040,7 @@ pub async fn get_invite_qr(
     Ok(InviteQr { link, svg })
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_invite_links(
     state: AccountState<'_>,
     account_id: String,
@@ -1080,7 +1080,7 @@ pub async fn list_invite_links(
     Ok(links.into_iter().map(map_invite).collect())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn create_invite_link(
     state: AccountState<'_>,
     account_id: String,
@@ -1136,7 +1136,7 @@ pub async fn create_invite_link(
     Ok(map_invite(link))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn revoke_invite_link(
     state: AccountState<'_>,
     account_id: String,
@@ -1155,7 +1155,7 @@ pub async fn revoke_invite_link(
     Ok(())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_join_requests(
     state: AccountState<'_>,
     account_id: String,
@@ -1181,7 +1181,7 @@ pub async fn list_join_requests(
         .collect())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn approve_join_request(
     state: AccountState<'_>,
     account_id: String,
@@ -1197,7 +1197,7 @@ pub async fn approve_join_request(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn decline_join_request(
     state: AccountState<'_>,
     account_id: String,
@@ -1213,7 +1213,7 @@ pub async fn decline_join_request(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn approve_all_join_requests(
     state: AccountState<'_>,
     account_id: String,
@@ -1228,7 +1228,7 @@ pub async fn approve_all_join_requests(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn decline_all_join_requests(
     state: AccountState<'_>,
     account_id: String,
@@ -1243,7 +1243,7 @@ pub async fn decline_all_join_requests(
         .map_err(mutation_error)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn list_forum_topics(
     state: AccountState<'_>,
     account_id: String,
@@ -1269,7 +1269,7 @@ pub async fn list_forum_topics(
     Ok(topics)
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn create_forum_topic(
     state: AccountState<'_>,
     account_id: String,
@@ -1287,7 +1287,7 @@ pub async fn create_forum_topic(
     ))
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn edit_forum_topic(
     state: AccountState<'_>,
     account_id: String,
@@ -1321,7 +1321,7 @@ pub async fn edit_forum_topic(
     Ok(())
 }
 
-#[tauri::command]
+#[native_host::command]
 pub async fn delete_forum_topic(
     state: AccountState<'_>,
     account_id: String,
