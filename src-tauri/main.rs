@@ -420,6 +420,10 @@ fn main() -> Result<(), slint::PlatformError> {
         if text.is_empty() {
             return;
         }
+        let (mode, target) = ui_weak
+            .upgrade()
+            .map(|ui| (ui.get_compose_mode(), ui.get_selected_message()))
+            .unwrap_or((0, -1));
         let (account, chat, client_id) = {
             let mut active = match send_active.lock() {
                 Ok(active) => active,
@@ -448,12 +452,26 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = send_state.clone();
         let host = send_host.clone();
         send_runtime.spawn(async move {
-            let result = state
-                .send_message(
-                    &account, &chat, text.to_string(), &client_id, None, false, None, false, None,
-                    &host,
-                )
-                .await;
+            let result = match mode {
+                2 if target > 0 => state
+                    .edit_message(&account, &chat, target, &text, None, &host)
+                    .await
+                    .map(|_| ()),
+                1 if target > 0 => state
+                    .send_message(
+                        &account, &chat, text.to_string(), &client_id, Some(target), false, None,
+                        false, None, &host,
+                    )
+                    .await
+                    .map(|_| ()),
+                _ => state
+                    .send_message(
+                        &account, &chat, text.to_string(), &client_id, None, false, None, false,
+                        None, &host,
+                    )
+                    .await
+                    .map(|_| ()),
+            };
             let rows = if result.is_ok() {
                 load_messages(&state, &account, &chat).await.ok()
             } else {
@@ -464,6 +482,11 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_busy(false);
                     if let Err(error) = result {
                         ui.set_error(error.message.into());
+                    } else {
+                        ui.set_compose_mode(0);
+                        ui.set_reply_preview("".into());
+                        ui.set_selected_message(-1);
+                        ui.set_confirm_delete(false);
                     }
                     if let Some(rows) = rows {
                         ui.set_messages(ModelRc::new(VecModel::from(rows)));
@@ -503,6 +526,121 @@ fn main() -> Result<(), slint::PlatformError> {
                     });
                 }
             }
+        });
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_select_message(move |message_id, outgoing, text| {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_selected_message(message_id);
+            ui.set_selected_message_outgoing(outgoing);
+            ui.set_selected_message_text(text);
+            ui.set_confirm_delete(false);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_reply_message(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            let preview = ui.get_selected_message_text();
+            let preview: String = preview.chars().take(72).collect();
+            ui.set_compose_mode(1);
+            ui.set_reply_preview(preview.into());
+            ui.set_confirm_delete(false);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_edit_message(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            let text = ui.get_selected_message_text();
+            ui.set_draft(text);
+            ui.set_compose_mode(2);
+            ui.set_reply_preview("Editing message".into());
+            ui.set_confirm_delete(false);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_cancel_delete(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_confirm_delete(false);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_close_actions(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_selected_message(-1);
+            ui.set_confirm_delete(false);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_cancel_compose(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_compose_mode(0);
+            ui.set_reply_preview("".into());
+            ui.set_draft("".into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let delete_state = state.clone();
+    let delete_host = host.clone();
+    let delete_runtime = runtime.handle().clone();
+    let delete_active = active.clone();
+    ui.on_delete_message(move || {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        if !ui.get_confirm_delete() {
+            ui.set_confirm_delete(true);
+            return;
+        }
+        let message_id = ui.get_selected_message();
+        let for_everyone = ui.get_selected_message_outgoing();
+        let (account, chat) = {
+            let active = match delete_active.lock() {
+                Ok(active) => active,
+                Err(_) => return,
+            };
+            let (Some(account), Some(chat)) = (active.account.clone(), active.chat.clone()) else {
+                return;
+            };
+            (account, chat)
+        };
+        let ui = ui_weak.clone();
+        if let Some(ui) = ui.upgrade() {
+            ui.set_confirm_delete(false);
+            ui.set_error("".into());
+        }
+        let state = delete_state.clone();
+        let host = delete_host.clone();
+        delete_runtime.spawn(async move {
+            let result = state
+                .delete_message(&account, &chat, message_id, for_everyone, &host)
+                .await;
+            let rows = if result.is_ok() {
+                load_messages(&state, &account, &chat).await.ok()
+            } else {
+                None
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    match result {
+                        Ok(()) => {
+                            ui.set_selected_message(-1);
+                            ui.set_compose_mode(0);
+                            ui.set_reply_preview("".into());
+                            if let Some(rows) = rows {
+                                ui.set_messages(ModelRc::new(VecModel::from(rows)));
+                            }
+                        }
+                        Err(error) => ui.set_error(error.message.into()),
+                    }
+                }
+            });
         });
     });
 

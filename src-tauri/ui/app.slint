@@ -121,6 +121,7 @@ component PrimaryButton inherits Rectangle {
 
 component QuietButton inherits Rectangle {
     in property <string> label;
+    in property <color> tint: Theme.body;
     in property <bool> enabled: true;
     callback clicked;
 
@@ -131,7 +132,7 @@ component QuietButton inherits Rectangle {
 
     Text {
         text: root.label;
-        color: root.enabled ? Theme.body : Theme.faint;
+        color: root.enabled ? root.tint : Theme.faint;
         font-family: Theme.font;
         font-size: 13px;
         font-weight: 600;
@@ -350,6 +351,12 @@ export component AppWindow inherits Window {
     in-out property <string> chat-initials: "";
     in-out property <color> chat-tint: Theme.accent;
     in-out property <string> draft;
+    in-out property <int> selected-message: -1;
+    in-out property <string> selected-message-text;
+    in-out property <bool> selected-message-outgoing: false;
+    in-out property <int> compose-mode: 0;
+    in-out property <string> reply-preview;
+    in-out property <bool> confirm-delete: false;
     in-out property <string> search-query;
     in-out property <[SearchRow]> search-results;
     in-out property <bool> search-open: false;
@@ -362,6 +369,13 @@ export component AppWindow inherits Window {
     callback search(string);
     callback open-result(int);
     callback clear-search();
+    callback select-message(int, bool, string);
+    callback reply-message();
+    callback edit-message();
+    callback delete-message();
+    callback cancel-delete();
+    callback close-actions();
+    callback cancel-compose();
 
     if !root.signed-in : HorizontalLayout {
         Rectangle {
@@ -804,7 +818,97 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: message.outgoing ? right : left;
                                     }
                                 }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.select-message(message.id, message.outgoing, message.text);
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                if root.compose-mode != 0 : Rectangle {
+                    height: 42px;
+                    background: #EFF6FF;
+                    border-width: 1px;
+                    border-color: #DBEAFE;
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.reply-preview;
+                            color: Theme.body;
+                            font-family: Theme.font;
+                            font-size: 12.5px;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        QuietButton {
+                            width: 64px;
+                            label: "Cancel";
+                            clicked => { root.cancel-compose(); }
+                        }
+                    }
+                }
+
+                if root.selected-message >= 0 : Rectangle {
+                    height: 48px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 14px;
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.confirm-delete ? "Delete this message?" : root.selected-message-text;
+                            color: root.confirm-delete ? Theme.danger : Theme.muted;
+                            font-family: Theme.font;
+                            font-size: 12.5px;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if root.confirm-delete : QuietButton {
+                            width: 70px;
+                            label: "Cancel";
+                            clicked => { root.cancel-delete(); }
+                        }
+                        if root.confirm-delete : QuietButton {
+                            width: 76px;
+                            tint: Theme.danger;
+                            label: "Delete";
+                            clicked => { root.delete-message(); }
+                        }
+                        if !root.confirm-delete : QuietButton {
+                            width: 64px;
+                            label: "Reply";
+                            clicked => { root.reply-message(); }
+                        }
+                        if !root.confirm-delete && root.selected-message-outgoing : QuietButton {
+                            width: 60px;
+                            label: "Edit";
+                            clicked => { root.edit-message(); }
+                        }
+                        if !root.confirm-delete : QuietButton {
+                            width: 68px;
+                            tint: Theme.danger;
+                            label: "Delete";
+                            clicked => { root.delete-message(); }
+                        }
+                        if !root.confirm-delete : QuietButton {
+                            width: 58px;
+                            label: "Close";
+                            clicked => { root.close-actions(); }
                         }
                     }
                 }
