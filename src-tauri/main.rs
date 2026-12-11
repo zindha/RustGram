@@ -656,7 +656,24 @@ fn font_family(name: &str) -> String {
     }
 }
 
+// The chat pane backdrop color for the selected global wallpaper. Solid tints
+// stand in for the richer gradients the old webview drew.
+fn wallpaper_color(name: &str, dark: bool) -> slint::Color {
+    match name {
+        "aurora" => rgb(0x0E, 0x3A, 0x4E),
+        "dusk" => rgb(0x3B, 0x1F, 0x4E),
+        "paper" => rgb(0xF5, 0xF0, 0xE6),
+        "dots" | "grid" => {
+            if dark { rgb(0x17, 0x22, 0x36) } else { rgb(0xE7, 0xEC, 0xF3) }
+        }
+        _ => {
+            if dark { rgb(15, 23, 42) } else { rgb(241, 245, 249) }
+        }
+    }
+}
+
 fn apply_appearance(ui: &AppWindow, settings: &local_data::appearance::AppearanceSettings) {
+    let dark = resolve_theme(&settings.theme);
     let palette = palette_for(&settings.theme, &settings.accent);
     let theme = ui.global::<Theme>();
     theme.set_ink(palette.ink);
@@ -676,6 +693,17 @@ fn apply_appearance(ui: &AppWindow, settings: &local_data::appearance::Appearanc
     theme.set_selection(palette.selection);
     theme.set_font(font_family(&settings.ui_font).into());
     theme.set_scale((settings.font_scale as f32 / 100.0).clamp(0.8, 1.4));
+    theme.set_bubble_radius(if settings.bubble_style == "square" { 5.0 } else { 14.0 });
+    theme.set_chat_font(font_family(&settings.chat_font).into());
+    theme.set_chat_font_size(settings.chat_font_size as f32);
+    theme.set_wallpaper(wallpaper_color(&settings.global_wallpaper, dark));
+    ui.set_theme_mode(settings.theme.clone().into());
+    ui.set_accent_name(settings.accent.clone().into());
+    ui.set_bubble_style(settings.bubble_style.clone().into());
+    ui.set_chat_font_name(settings.chat_font.clone().into());
+    ui.set_chat_font_size(settings.chat_font_size as i32);
+    ui.set_wallpaper_name(settings.global_wallpaper.clone().into());
+    ui.set_locale_name(settings.locale.clone().into());
 }
 
 // Decoded preview kept as raw RGBA so it stays Send/Sync; the slint::Image is
@@ -1017,12 +1045,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let chat_list: SharedChatList = Arc::new(Mutex::new(ChatListState::default()));
 
     let ui = AppWindow::new()?;
-    // Apply the persisted appearance (theme, accent, font, scale) before the
-    // first frame so the window never flashes the hardcoded default palette.
+    // Apply the persisted appearance (theme, accent, font, scale, bubble, chat
+    // font, wallpaper) before the first frame so it never flashes defaults.
     if let Ok(settings) = runtime.block_on(appearance.get()) {
         apply_appearance(&ui, &settings);
-        ui.set_theme_mode(settings.theme.clone().into());
-        ui.set_accent_name(settings.accent.clone().into());
     }
     ui.set_api_id(std::env::var("TELEGRAM_API_ID").unwrap_or_default().into());
     ui.set_api_hash(std::env::var("TELEGRAM_API_HASH").unwrap_or_default().into());
@@ -1046,32 +1072,104 @@ fn main() -> Result<(), slint::PlatformError> {
         let accent = accent.to_string();
         if !matches!(theme_mode.as_str(), "light" | "dark" | "system") { return; }
         if !matches!(accent.as_str(), "blue" | "teal" | "rose" | "amber") { return; }
-        let palette = palette_for(&theme_mode, &accent);
-        let theme = ui.global::<Theme>();
-        theme.set_ink(palette.ink);
-        theme.set_body(palette.body);
-        theme.set_muted(palette.muted);
-        theme.set_faint(palette.faint);
-        theme.set_line(palette.line);
-        theme.set_canvas(palette.canvas);
-        theme.set_surface(palette.surface);
-        theme.set_sidebar(palette.sidebar);
-        theme.set_accent(palette.accent);
-        theme.set_accent_strong(palette.accent_strong);
-        theme.set_accent_soft(palette.accent_soft);
-        theme.set_danger(palette.danger);
-        theme.set_bubble_in(palette.bubble_in);
-        theme.set_hover(palette.hover);
-        theme.set_selection(palette.selection);
         let appearance = theme_appearance.clone();
+        let ui = ui.as_weak();
         theme_runtime.spawn(async move {
-            if let Ok(mut settings) = appearance.get().await {
-                settings.theme = theme_mode;
-                settings.accent = accent;
-                let _ = appearance.set(settings).await;
-            }
+            let Ok(mut settings) = appearance.get().await else { return; };
+            settings.theme = theme_mode;
+            settings.accent = accent;
+            let saved = appearance.set(settings).await;
+            let applied = saved.unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    apply_appearance(&ui, &applied);
+                }
+            });
         });
     });
+
+    // Bubble/font/wallpaper/locale: each mutates one field, persists, and reapplies.
+    {
+        let weak = ui.as_weak();
+        let store = appearance.clone();
+        let handle = runtime.handle().clone();
+        ui.on_apply_bubble_style(move |style| {
+            let style = style.to_string();
+            if !matches!(style.as_str(), "rounded" | "square") { return; }
+            let store = store.clone();
+            let weak = weak.clone();
+            handle.spawn(async move {
+                let Ok(mut settings) = store.get().await else { return; };
+                settings.bubble_style = style;
+                let applied = store.set(settings).await.unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
+                });
+            });
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let store = appearance.clone();
+        let handle = runtime.handle().clone();
+        ui.on_apply_chat_font(move |font, size| {
+            let font = font.to_string();
+            if !matches!(font.as_str(), "system" | "segoe" | "serif" | "mono") { return; }
+            if !(11..=24).contains(&size) { return; }
+            let store = store.clone();
+            let weak = weak.clone();
+            handle.spawn(async move {
+                let Ok(mut settings) = store.get().await else { return; };
+                settings.chat_font = font;
+                settings.chat_font_size = size as i64;
+                let applied = store.set(settings).await.unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
+                });
+            });
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let store = appearance.clone();
+        let handle = runtime.handle().clone();
+        ui.on_apply_wallpaper(move |name| {
+            let name = name.to_string();
+            if !matches!(name.as_str(), "none" | "aurora" | "dusk" | "paper" | "dots" | "grid") { return; }
+            let store = store.clone();
+            let weak = weak.clone();
+            handle.spawn(async move {
+                let Ok(mut settings) = store.get().await else { return; };
+                settings.global_wallpaper = name;
+                let applied = store.set(settings).await.unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
+                });
+            });
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let store = appearance.clone();
+        let handle = runtime.handle().clone();
+        ui.on_apply_locale(move |name| {
+            let name = name.to_string();
+            if !matches!(name.as_str(), "en" | "ar") { return; }
+            let store = store.clone();
+            let weak = weak.clone();
+            handle.spawn(async move {
+                let Ok(mut settings) = store.get().await else { return; };
+                settings.locale = name;
+                let applied = store.set(settings).await.unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
+                });
+            });
+        });
+    }
 
     let ui_weak = ui.as_weak();
     ui.on_submit_api(move |api_id, api_hash| {

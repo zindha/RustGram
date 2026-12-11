@@ -50,3 +50,18 @@ fn font_and_scale_are_clamped_and_mapped() {
     assert_eq!(scale(200), 1.4);
     assert_eq!(scale(10), 0.8);
 }
+
+#[test]
+fn wallpapers_map_to_known_tints_in_both_modes() {
+    let fallback_light = wallpaper_color("none", false);
+    let fallback_dark = wallpaper_color("none", true);
+    assert_ne!(fallback_light, fallback_dark);
+    // Named wallpapers resolve to concrete colors distinct from the default,
+    // and unknown names fall back rather than panicking.
+    for name in ["aurora", "dusk", "paper", "dots", "grid"] {
+        assert_ne!(wallpaper_color(name, false), fallback_light);
+        assert_ne!(wallpaper_color(name, true), fallback_dark);
+    }
+    assert_eq!(wallpaper_color("bogus", false), fallback_light);
+    assert_eq!(wallpaper_color("bogus", true), fallback_dark);
+}

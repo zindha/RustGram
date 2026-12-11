@@ -14,6 +14,11 @@ export global Theme {
     in-out property <color> accent-soft: #E8EEFC;
     in-out property <color> danger: #B42318;
     in-out property <color> bubble-in: #FFFFFF;
+    in-out property <color> chat: #F1F5F9;
+    in-out property <length> bubble-radius: 14px;
+    in-out property <string> chat-font: "Segoe UI Variable Text";
+    in-out property <length> chat-font-size: 14px;
+    in-out property <color> wallpaper: transparent;
     in-out property <color> hover: #F1F5F9;
     in-out property <color> selection: #F1F5F9;
     in-out property <string> font: "Segoe UI Variable Text";
@@ -528,6 +533,12 @@ export component AppWindow inherits Window {
     in-out property <float> reveal: 1.0;
     in-out property <string> theme-mode: "light";
     in-out property <string> accent-name: "blue";
+    in-out property <string> bubble-style: "rounded";
+    in-out property <string> chat-font-name: "system";
+    in-out property <int> chat-font-size: 14;
+    in-out property <string> wallpaper-name: "none";
+    in-out property <string> locale-name: "en";
+    in-out property <bool> settings-open: false;
     in-out property <[ChatRow]> chats;
     in-out property <[MessageRow]> messages;
     in-out property <int> selected-chat: -1;
@@ -649,6 +660,10 @@ export component AppWindow inherits Window {
     callback attach-file();
     callback remove-attachment();
     callback apply-theme(string, string);
+    callback apply-bubble-style(string);
+    callback apply-chat-font(string, int);
+    callback apply-wallpaper(string);
+    callback apply-locale(string);
 
     // Scale a base font size by the persisted interface scale.
     function fs(base: length) -> length { return base * Theme.scale; }
@@ -940,6 +955,11 @@ export component AppWindow inherits Window {
                         font-weight: 700;
                         horizontal-stretch: 1;
                     }
+                    QuietButton {
+                        width: 62px;
+                        label: root.settings-open ? "Close" : "Settings";
+                        clicked => { root.settings-open = !root.settings-open; }
+                    }
                     IconButton {
                         icon: @image-url("icons/refresh.svg");
                         clicked => { root.refresh(); }
@@ -1064,7 +1084,7 @@ export component AppWindow inherits Window {
         }
 
         Rectangle {
-            background: Theme.canvas;
+            background: Theme.wallpaper;
 
             VerticalLayout {
                 spacing: 0;
@@ -1233,8 +1253,8 @@ export component AppWindow inherits Window {
                                 Rectangle {
                                     width: max(160px, min(560px, message.span * 1px));
                                     height: message-body.preferred-height + 18px;
-                                    border-radius: 14px;
-                                    background: message.outgoing ? Theme.accent : Theme.surface;
+                                    border-radius: Theme.bubble-radius;
+                                    background: message.outgoing ? Theme.accent : Theme.bubble-in;
                                     border-width: message.outgoing ? 0px : 1px;
                                     border-color: Theme.line;
 
@@ -1288,8 +1308,8 @@ export component AppWindow inherits Window {
                                             width: parent.width;
                                             text: message.styled;
                                             default-color: message.outgoing ? #FFFFFF : Theme.ink;
-                                            default-font-family: Theme.font;
-                                            default-font-size: root.fs(14px);
+                                            default-font-family: Theme.chat-font;
+                                            default-font-size: Theme.chat-font-size;
                                             link-color: message.outgoing ? #DCE7FF : Theme.accent;
                                             selectable: true;
                                         }
@@ -1543,6 +1563,100 @@ export component AppWindow inherits Window {
                         font-size: root.fs(12px);
                         overflow: elide;
                     }
+                }
+            }
+        }
+
+        if root.settings-open : Rectangle {
+            width: 320px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    height: 36px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: "Appearance";
+                        color: Theme.ink;
+                        font-family: Theme.font;
+                        font-size: root.fs(18px);
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    QuietButton {
+                        width: 54px;
+                        label: "Done";
+                        clicked => { root.settings-open = false; }
+                    }
+                }
+
+                Text { text: "Bubble shape"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for style in ["rounded", "square"] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: style;
+                        tint: root.bubble-style == style ? Theme.accent : Theme.body;
+                        clicked => { root.apply-bubble-style(style); }
+                    }
+                }
+
+                Text { text: "Chat font"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for font in ["system", "segoe", "serif", "mono"] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: font;
+                        tint: root.chat-font-name == font ? Theme.accent : Theme.body;
+                        clicked => { root.apply-chat-font(font, root.chat-font-size); }
+                    }
+                }
+
+                Text { text: "Chat font size"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for size in [12, 14, 16, 18] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: size;
+                        tint: root.chat-font-size == size ? Theme.accent : Theme.body;
+                        clicked => { root.apply-chat-font(root.chat-font-name, size); }
+                    }
+                }
+
+                Text { text: "Wallpaper"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for wp in ["none", "aurora", "dusk", "paper", "dots", "grid"] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: wp;
+                        tint: root.wallpaper-name == wp ? Theme.accent : Theme.body;
+                        clicked => { root.apply-wallpaper(wp); }
+                    }
+                }
+
+                Text { text: "Language"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for loc in ["en", "ar"] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: loc == "en" ? "English" : "العربية";
+                        tint: root.locale-name == loc ? Theme.accent : Theme.body;
+                        clicked => { root.apply-locale(loc); }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+                Text {
+                    text: "Interface and accent controls are in the sidebar.";
+                    color: Theme.faint;
+                    font-family: Theme.font;
+                    font-size: root.fs(11px);
+                    wrap: word-wrap;
                 }
             }
         }
