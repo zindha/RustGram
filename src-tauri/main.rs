@@ -733,6 +733,7 @@ fn apply_appearance(ui: &AppWindow, settings: &local_data::appearance::Appearanc
     ui.set_chat_font_name(settings.chat_font.clone().into());
     ui.set_chat_font_size(settings.chat_font_size as i32);
     ui.set_wallpaper_name(settings.global_wallpaper.clone().into());
+    ui.set_icon_pack_name(settings.icon_pack.clone().into());
     ui.set_locale_name(settings.locale.clone().into());
 }
 
@@ -1195,6 +1196,29 @@ fn main() -> Result<(), slint::PlatformError> {
             handle.spawn(async move {
                 let Ok(mut settings) = store.get().await else { return; };
                 settings.locale = name;
+                let applied = store.set(settings).await.unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
+                });
+            });
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let store = appearance.clone();
+        let handle = runtime.handle().clone();
+        let icon_dir = app_dirs().1.join("appearance-icons");
+        ui.on_apply_icon_pack(move |pack| {
+            let pack = pack.to_string();
+            if !matches!(pack.as_str(), "classic" | "emerald" | "amber") { return; }
+            // Apply the window/taskbar icon immediately (Win32, on this thread).
+            let _ = local_data::appearance_icons::apply(&icon_dir, &pack);
+            let store = store.clone();
+            let weak = weak.clone();
+            handle.spawn(async move {
+                let Ok(mut settings) = store.get().await else { return; };
+                settings.icon_pack = pack;
                 let applied = store.set(settings).await.unwrap_or_default();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() { apply_appearance(&ui, &applied); }
@@ -2040,6 +2064,24 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
+
+    // Apply the saved window/taskbar icon once the event loop has created the
+    // native window (the HWND does not exist before run()). A short single-shot
+    // timer fires inside the loop after the window is up; keep it alive through
+    // run() by binding it to a local that outlives the blocking call.
+    let startup_pack = runtime
+        .block_on(appearance.get())
+        .map(|settings| settings.icon_pack)
+        .unwrap_or_else(|_| "classic".to_owned());
+    let startup_icon_dir = app_dirs().1.join("appearance-icons");
+    let _icon_timer = slint::Timer::default();
+    _icon_timer.start(
+        slint::TimerMode::SingleShot,
+        std::time::Duration::from_millis(250),
+        move || {
+            let _ = local_data::appearance_icons::apply(&startup_icon_dir, &startup_pack);
+        },
+    );
 
     let _database = database;
     let _runtime = runtime;

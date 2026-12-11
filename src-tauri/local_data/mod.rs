@@ -1,5 +1,6 @@
 pub mod app_lock;
 pub mod appearance;
+pub mod appearance_icons;
 pub mod database;
 pub mod key;
 pub mod legacy;

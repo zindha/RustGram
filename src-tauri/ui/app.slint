@@ -537,6 +537,7 @@ export component AppWindow inherits Window {
     in-out property <string> chat-font-name: "system";
     in-out property <int> chat-font-size: 14;
     in-out property <string> wallpaper-name: "none";
+    in-out property <string> icon-pack-name: "classic";
     in-out property <string> locale-name: "en";
     in-out property <bool> settings-open: false;
     in-out property <[ChatRow]> chats;
@@ -663,6 +664,7 @@ export component AppWindow inherits Window {
     callback apply-bubble-style(string);
     callback apply-chat-font(string, int);
     callback apply-wallpaper(string);
+    callback apply-icon-pack(string);
     callback apply-locale(string);
 
     // Scale a base font size by the persisted interface scale.
@@ -1647,6 +1649,17 @@ export component AppWindow inherits Window {
                         label: loc == "en" ? "English" : "العربية";
                         tint: root.locale-name == loc ? Theme.accent : Theme.body;
                         clicked => { root.apply-locale(loc); }
+                    }
+                }
+
+                Text { text: "App icon"; color: Theme.muted; font-family: Theme.font; font-size: root.fs(12px); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for pack in ["classic", "emerald", "amber"] : QuietButton {
+                        horizontal-stretch: 1;
+                        label: pack;
+                        tint: root.icon-pack-name == pack ? Theme.accent : Theme.body;
+                        clicked => { root.apply-icon-pack(pack); }
                     }
                 }
 
