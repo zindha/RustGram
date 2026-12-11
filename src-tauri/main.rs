@@ -532,9 +532,76 @@ fn rgb(r: u8, g: u8, b: u8) -> slint::Color {
     slint::Color::from_rgb_u8(r, g, b)
 }
 
+// Whether Windows is currently using dark app mode, for theme = "system".
+// Reads AppsUseLightTheme (the "default app mode" setting); falls back to the
+// DWM accent colorization luminance if the key is unavailable, and to light.
+#[cfg(windows)]
+fn system_prefers_dark() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+    };
+    let subkey = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let value = to_wide("AppsUseLightTheme");
+    let mut data: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: pointers reference valid, correctly sized locals.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut data as *mut u32 as *mut _,
+            &mut size,
+        )
+    };
+    if status == 0 {
+        // AppsUseLightTheme: 0 = dark, 1 = light.
+        return data == 0;
+    }
+    system_prefers_dark_dwm()
+}
+
+#[cfg(windows)]
+fn to_wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(windows)]
+fn system_prefers_dark_dwm() -> bool {
+    use windows_sys::Win32::Graphics::Dwm::DwmGetColorizationColor;
+    let mut color: u32 = 0;
+    let mut opaque: windows_sys::core::BOOL = 0;
+    // SAFETY: out-parameters are valid for the duration of the call.
+    let ok = unsafe { DwmGetColorizationColor(&mut color, &mut opaque) } == 0;
+    if !ok {
+        return false;
+    }
+    let r = ((color >> 16) & 0xFF) as f32;
+    let g = ((color >> 8) & 0xFF) as f32;
+    let b = (color & 0xFF) as f32;
+    // Rec. 601 luma; the threshold matches Windows' perceived-dark boundary.
+    (0.299 * r + 0.587 * g + 0.114 * b) < 128.0
+}
+
+#[cfg(not(windows))]
+fn system_prefers_dark() -> bool {
+    false
+}
+
+// Resolve "system" to a concrete light/dark choice using the OS.
+fn resolve_theme(theme: &str) -> bool {
+    match theme {
+        "dark" => true,
+        "light" => false,
+        _ => system_prefers_dark(),
+    }
+}
+
 fn palette_for(theme: &str, accent: &str) -> Palette {
-    // `system` falls back to light; the window inset colors follow the app theme.
-    let dark = theme == "dark";
+    // `system` follows the OS light/dark preference.
+    let dark = resolve_theme(theme);
     let (accent, accent_strong, accent_soft) = match accent {
         "teal" => (rgb(13, 148, 136), rgb(15, 118, 110), dark.then(|| rgb(19, 78, 74)).unwrap_or(rgb(204, 251, 241))),
         "rose" => (rgb(225, 29, 72), rgb(190, 18, 60), dark.then(|| rgb(76, 5, 25)).unwrap_or(rgb(255, 228, 230))),

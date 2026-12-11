@@ -406,9 +406,10 @@ component OptionsBar inherits Rectangle {
             border-radius: 9px;
             background: touch.has-hover ? Theme.hover : transparent;
 
+            // light → dark → system, then back to light.
             Text {
-                text: root.theme-mode == "dark" ? "☾" : "☀";
-                color: Theme.muted;
+                text: root.theme-mode == "dark" ? "☾" : root.theme-mode == "system" ? "◐" : "☀";
+                color: root.theme-mode == "system" ? Theme.accent : Theme.muted;
                 font-size: 16px * Theme.scale;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -959,7 +960,7 @@ export component AppWindow inherits Window {
                     theme-mode: root.theme-mode;
                     accent-name: root.accent-name;
                     toggle-theme => {
-                        root.theme-mode = root.theme-mode == "dark" ? "light" : "dark";
+                        root.theme-mode = root.theme-mode == "light" ? "dark" : root.theme-mode == "dark" ? "system" : "light";
                         root.apply-theme(root.theme-mode, root.accent-name);
                     }
                     pick-accent(name) => {

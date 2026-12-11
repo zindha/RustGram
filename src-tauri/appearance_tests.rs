@@ -14,9 +14,18 @@ fn light_and_dark_select_distinct_palettes() {
     // Dark mode inverts ink toward light and canvas toward dark.
     assert!(dark.ink != light.ink);
     assert!(dark.canvas != light.canvas);
-    // An unknown theme string falls back to light, not a panic.
-    let unknown = palette_for("neon", "blue");
-    assert!(same(unknown.surface, 255, 255, 255));
+}
+
+#[test]
+fn resolve_theme_treats_explicit_values_and_system() {
+    // Explicit choices are deterministic; only "system" consults the OS probe.
+    assert!(!resolve_theme("light"));
+    assert!(resolve_theme("dark"));
+    // "system" must resolve to one of the two concrete palettes.
+    let system = palette_for("system", "blue");
+    let light = palette_for("light", "blue");
+    let dark = palette_for("dark", "blue");
+    assert!(system.surface == light.surface || system.surface == dark.surface);
 }
 
 #[test]
