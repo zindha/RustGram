@@ -63,6 +63,8 @@ Still being ported from the previous UI:
 
 Slint has an open bidirectional-text editing limitation (`slint-ui/slint#7841`); Arabic RTL composition is therefore not complete until Slint fixes cursor placement.
 
+Non-Latin scripts (Tamil, Hindi/Devanagari, Telugu, Bengali, etc.) render through system font fallback: on startup the app registers Nirmala UI as the fallback for Indic scripts (`register_script_fallbacks`). Typing works through the Windows IME in the composer; complex-script input behaviour ultimately depends on the OS IME and Slint's text input.
+
 ## Project structure
 
 ```text

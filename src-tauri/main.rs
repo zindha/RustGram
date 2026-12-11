@@ -590,6 +590,36 @@ fn system_prefers_dark() -> bool {
     false
 }
 
+// Register OS fonts that cover non-Latin scripts as script fallbacks so Tamil,
+// Hindi, Telugu, and Bengali text renders even when the chosen UI/chat font
+// (e.g. Segoe UI) has no Indic glyphs. Slint's generic fallback chain resolves
+// to the system UI font, which does not cover these scripts.
+fn register_script_fallbacks() {
+    use slint::fontique_012::fontique;
+    let mut collection = slint::fontique_012::shared_collection();
+    // Windows ships Nirmala UI (Nirmala.ttc) covering all Indic scripts.
+    const INDIC_FAMILIES: &[&str] = &["Nirmala UI", "Nirmala UI Semilight"];
+    // ISO 15924 tags: Tamil, Devanagari, Telugu, Bengali, Gujarati, Kannada,
+    // Malayalam, Gurmukhi, Oriya, Sinhala, plus the generic Indic-block runs.
+    const SCRIPTS: &[[u8; 4]] = &[
+        *b"Taml", *b"Deva", *b"Telu", *b"Beng", *b"Gujr", *b"Knda", *b"Mlym", *b"Guru", *b"Orya",
+        *b"Sinh",
+    ];
+    let families: Vec<_> = INDIC_FAMILIES
+        .iter()
+        .filter_map(|name| collection.family_id(name))
+        .collect();
+    if families.is_empty() {
+        return;
+    }
+    for script in SCRIPTS {
+        collection.append_fallbacks(
+            fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None),
+            families.iter().copied(),
+        );
+    }
+}
+
 // Resolve "system" to a concrete light/dark choice using the OS.
 fn resolve_theme(theme: &str) -> bool {
     match theme {
@@ -1045,6 +1075,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let chat_list: SharedChatList = Arc::new(Mutex::new(ChatListState::default()));
 
     let ui = AppWindow::new()?;
+    // Make sure Indic scripts have a fallback font before the first layout.
+    register_script_fallbacks();
     // Apply the persisted appearance (theme, accent, font, scale, bubble, chat
     // font, wallpaper) before the first frame so it never flashes defaults.
     if let Ok(settings) = runtime.block_on(appearance.get()) {

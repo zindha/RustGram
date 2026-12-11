@@ -17,7 +17,7 @@ slint-build = "1"
 
 [dependencies]
 native-host = { path = "../native/native-host" }
-slint = "1"
+slint = { version = "1", features = ["unstable-fontique-012"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 animato = "1.7.4"
 rfd = "0.15"
