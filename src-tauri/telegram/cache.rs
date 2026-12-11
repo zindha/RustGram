@@ -1112,9 +1112,11 @@ mod tests {
     }
 
     async fn initialize(pool: &sqlx::SqlitePool) {
-        for migration in crate::migrations() {
-            sqlx::raw_sql(migration.sql).execute(pool).await.unwrap();
-        }
+        // Use the same versioned migrator production runs, so tests exercise the
+        // real migration ledger and non-idempotent ALTERs are applied exactly once.
+        crate::local_data::migrations::apply(pool)
+            .await
+            .expect("test schema migrations");
     }
 
     fn chat(account: &str, id: &str) -> ConversationChat {
@@ -1674,9 +1676,11 @@ mod tests {
             .await
             .unwrap();
         initialize(&pool).await;
-        for migration in migrations() {
-            sqlx::raw_sql(migration.sql).execute(&pool).await.unwrap();
-        }
+        // Re-running the migrator must be a no-op (versioned ledger), not a
+        // duplicate ALTER. This is what "migrations are idempotent" means here.
+        crate::local_data::migrations::apply(&pool)
+            .await
+            .expect("re-applying migrations is idempotent");
         let cache = ConversationCache::new(pool.clone());
         cache.register_account("a", None, None).await.unwrap();
         cache
@@ -1918,9 +1922,9 @@ mod local_data_tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     async fn initialize(pool: &SqlitePool) {
-        for migration in crate::migrations() {
-            sqlx::raw_sql(migration.sql).execute(pool).await.unwrap();
-        }
+        crate::local_data::migrations::apply(pool)
+            .await
+            .expect("test schema migrations");
     }
 
     fn chat(account: &str) -> ConversationChat {
