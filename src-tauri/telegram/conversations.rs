@@ -4,9 +4,13 @@ use native_host::Emitter;
 use vaegram::types::{Chat, Message, User};
 use vaegram::Client;
 
+use base64::Engine as _;
+
 use super::cache::{
     CachedAccount, ConnectionState, ConversationChange, ConversationChat, ConversationEvent,
-    ConversationMessage, MessagePage, MessagePoll, MessagePollOption, MessageReaction, PAGE_SIZE,
+    ConversationMessage, MessageChecklist, MessageChecklistTask, MessageContact, MessageLocation,
+    MessagePage, MessagePaidMedia, MessagePoll, MessagePollOption, MessageReaction, MessageWebPage,
+    PAGE_SIZE,
 };
 use super::{chat_title, validate_chat_id, AccountRuntime, ApiError, TelegramState};
 
@@ -61,7 +65,179 @@ fn project_poll(poll: &vaegram::types::Poll) -> MessagePoll {
         quiz: matches!(poll.kind, vaegram::enums::PollType::Quiz),
         correct_option_ids,
         explanation: poll.explanation.clone(),
+        chosen_option_ids: Vec::new(),
     }
+}
+
+fn push_rich_line(out: &mut String, line: &str) {
+    let line = line.trim();
+    if line.is_empty() {
+        return;
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(line);
+}
+
+fn flatten_rich_block(block: &vaegram::types::RichBlock, out: &mut String) {
+    use vaegram::types::RichBlockKind as K;
+    match block.kind() {
+        K::Paragraph(text) | K::Footer(text) | K::Thinking(text) => {
+            push_rich_line(out, &text.text());
+        }
+        K::Heading { level, text, .. } => {
+            push_rich_line(
+                out,
+                &format!("{} {}", "#".repeat(level.max(1) as usize), text.text()),
+            );
+        }
+        K::Preformatted { text, .. } => {
+            push_rich_line(out, &format!("```\n{}\n```", text.text()));
+        }
+        K::Divider => push_rich_line(out, "---"),
+        K::Math(source) => push_rich_line(out, &format!("`{source}`")),
+        K::List(items) => {
+            for item in &items {
+                let mut inner = String::new();
+                for child in item.content() {
+                    flatten_rich_block(child, &mut inner);
+                }
+                let marker = if item.has_checkbox() {
+                    if item.is_checked() {
+                        "[x]"
+                    } else {
+                        "[ ]"
+                    }
+                } else {
+                    item.label()
+                };
+                push_rich_line(out, &format!("{marker} {}", inner.replace('\n', " ")));
+            }
+        }
+        K::BlockQuote { blocks, credit, .. } => {
+            let mut inner = String::new();
+            for child in &blocks {
+                flatten_rich_block(child, &mut inner);
+            }
+            for line in inner.lines() {
+                push_rich_line(out, &format!("> {line}"));
+            }
+            if let Some(credit) = credit {
+                push_rich_line(out, &format!("> — {}", credit.text()));
+            }
+        }
+        K::ExpandableBlockQuote { text, .. } | K::PullQuote { text, .. } => {
+            push_rich_line(out, &format!("> {}", text.text()));
+        }
+        K::Table { title, rows, .. } => {
+            if let Some(title) = title {
+                push_rich_line(out, &title.text());
+            }
+            for row in &rows {
+                let cells: Vec<String> = row
+                    .iter()
+                    .filter_map(|cell| cell.text())
+                    .map(|text| text.text())
+                    .collect();
+                push_rich_line(out, &cells.join(" | "));
+            }
+        }
+        K::Details {
+            summary, blocks, ..
+        } => {
+            push_rich_line(out, &summary.text());
+            for child in &blocks {
+                flatten_rich_block(child, out);
+            }
+        }
+        K::Map {
+            location, caption, ..
+        } => {
+            push_rich_line(
+                out,
+                &format!("📍 {:.6}, {:.6}", location.latitude, location.longitude),
+            );
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Buttons { buttons, .. } => {
+            let labels: Vec<&str> = buttons.iter().map(|button| button.text()).collect();
+            push_rich_line(out, &labels.join(" · "));
+        }
+        K::Collage {
+            blocks, caption, ..
+        }
+        | K::Slideshow {
+            blocks, caption, ..
+        } => {
+            for child in &blocks {
+                flatten_rich_block(child, out);
+            }
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Photo { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Video { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Animation { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Audio { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::VoiceNote { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        K::Document { caption, .. } => {
+            if let Some(caption) = caption {
+                push_rich_line(out, &caption.text.text());
+            }
+        }
+        _ => {}
+    }
+}
+
+fn flatten_rich(rich: &vaegram::types::RichMessage) -> String {
+    let mut out = String::new();
+    for block in rich.blocks() {
+        flatten_rich_block(&block, &mut out);
+    }
+    out.trim().to_owned()
+}
+
+fn project_location(message: &Message) -> Option<MessageLocation> {
+    if let Some(venue) = message.venue() {
+        return Some(MessageLocation {
+            latitude: format!("{:.6}", venue.location.latitude),
+            longitude: format!("{:.6}", venue.location.longitude),
+            live_period: venue.location.live_period,
+            title: Some(venue.title.clone()),
+            address: Some(venue.address.clone()),
+        });
+    }
+    message.location().map(|location| MessageLocation {
+        latitude: format!("{:.6}", location.latitude),
+        longitude: format!("{:.6}", location.longitude),
+        live_period: location.live_period,
+        title: None,
+        address: None,
+    })
 }
 
 fn project_inline_keyboard(
@@ -78,8 +254,22 @@ fn project_inline_keyboard(
                 .map(|button| {
                     let (action, value) = match button.action {
                         vaegram::types::InlineAction::Callback(data) => ("callback", Some(data)),
+                        vaegram::types::InlineAction::CallbackWithPassword(data) => {
+                            ("callback", Some(data))
+                        }
                         vaegram::types::InlineAction::Url(url) => ("url", Some(url)),
+                        vaegram::types::InlineAction::LoginUrl(login) => ("url", Some(login.url)),
                         vaegram::types::InlineAction::CopyText(text) => ("copy", Some(text)),
+                        vaegram::types::InlineAction::WebApp(info) => ("webapp", Some(info.url)),
+                        vaegram::types::InlineAction::UserProfile(id) => {
+                            ("user", Some(id.to_string()))
+                        }
+                        vaegram::types::InlineAction::SwitchInlineQueryCurrentChat(query) => {
+                            ("inline-current", Some(query))
+                        }
+                        vaegram::types::InlineAction::SwitchInlineQuery(query) => {
+                            ("inline-current", Some(query))
+                        }
                         vaegram::types::InlineAction::Disabled => ("disabled", None),
                         _ => ("unsupported", None),
                     };
@@ -96,14 +286,23 @@ fn project_inline_keyboard(
 
 pub(super) fn project_message(account: &str, message: &Message) -> ConversationMessage {
     let (has_document, document_name) = super::actions::document_metadata(message.media.as_ref());
+    let text = if let Some(caption) = message.caption() {
+        caption.to_owned()
+    } else if let Some(rich) = &message.rich_message {
+        let flattened = flatten_rich(rich);
+        if flattened.is_empty() {
+            message.text().to_owned()
+        } else {
+            flattened
+        }
+    } else {
+        message.text().to_owned()
+    };
     ConversationMessage {
         account_id: account.into(),
         id: message.id,
         chat_id: message.chat.id.to_string(),
-        text: message
-            .caption()
-            .unwrap_or_else(|| message.text())
-            .to_owned(),
+        text,
         entities: super::messaging::project_entities(if message.caption().is_some() {
             message.caption_entities().unwrap_or_default()
         } else {
@@ -120,6 +319,60 @@ pub(super) fn project_message(account: &str, message: &Message) -> ConversationM
         reactions: project_reactions(message.reactions.as_ref()),
         poll: message.poll().map(project_poll),
         inline_keyboard: project_inline_keyboard(message.reply_markup()),
+        webpage: message.web_page.as_ref().map(|page| MessageWebPage {
+            url: page.url.clone(),
+            display_url: page.display_url.clone(),
+            site_name: page.site_name.clone(),
+            title: page.title.clone(),
+            description: page.description.clone(),
+        }),
+        location: project_location(message),
+        contact: message.contact().map(|contact| MessageContact {
+            phone_number: contact.phone_number.clone(),
+            first_name: contact.first_name.clone(),
+            last_name: contact.last_name.clone(),
+            user_id: contact.user_id,
+        }),
+        deleted_local: false,
+        edit_history: Vec::new(),
+        paid_media: message.media.as_ref().and_then(|media| match media {
+            vaegram::types::Media::PaidMedia(info) => {
+                let (purchased, kind, preview_b64) = match info.paid_media.first() {
+                    Some(vaegram::types::PaidMedia::Photo(_)) => (true, "photo", None),
+                    Some(vaegram::types::PaidMedia::Video(_)) => (true, "video", None),
+                    Some(vaegram::types::PaidMedia::LivePhoto(_)) => (true, "live_photo", None),
+                    Some(vaegram::types::PaidMedia::Preview { thumbnail, .. }) => (
+                        false,
+                        "preview",
+                        thumbnail.as_ref().map(|thumb| {
+                            base64::engine::general_purpose::STANDARD.encode(thumb.to_jpeg())
+                        }),
+                    ),
+                    _ => (false, "media", None),
+                };
+                Some(MessagePaidMedia {
+                    stars: info.star_count,
+                    purchased,
+                    kind: kind.to_owned(),
+                    preview_b64,
+                })
+            }
+            _ => None,
+        }),
+        checklist: message.checklist().map(|checklist| MessageChecklist {
+            title: checklist.title.clone(),
+            others_can_add: checklist.others_can_add_tasks,
+            others_can_mark: checklist.others_can_mark_tasks_as_done,
+            tasks: checklist
+                .tasks
+                .iter()
+                .map(|task| MessageChecklistTask {
+                    id: task.id,
+                    text: task.text.clone(),
+                    done: task.completion_date.is_some(),
+                })
+                .collect(),
+        }),
     }
 }
 
@@ -466,6 +719,31 @@ impl TelegramState {
         max_id: i32,
         app: &native_host::AppHandle,
     ) -> Result<(), ApiError> {
+        self.mark_chat_read_inner(account, chat, max_id, app, false)
+            .await
+    }
+
+    /// Like [`Self::mark_chat_read`] but always sends the receipt: used when
+    /// the user replies or reacts in a ghost-mode chat ("read on interact").
+    pub async fn mark_chat_read_on_interact(
+        &self,
+        account: &str,
+        chat: &str,
+        max_id: i32,
+        app: &native_host::AppHandle,
+    ) -> Result<(), ApiError> {
+        self.mark_chat_read_inner(account, chat, max_id, app, true)
+            .await
+    }
+
+    async fn mark_chat_read_inner(
+        &self,
+        account: &str,
+        chat: &str,
+        max_id: i32,
+        app: &native_host::AppHandle,
+        force: bool,
+    ) -> Result<(), ApiError> {
         let id = validate_chat_id(chat)?;
         if max_id <= 0 {
             return Err(ApiError::new(
@@ -473,7 +751,11 @@ impl TelegramState {
                 "Select a valid message to mark as read.",
             ));
         }
-        if !super::privacy::ghost_reads_suppressed(&self.local_pool, account).await {
+        let ghost = super::privacy::ghost_for(&self.local_pool, account).await;
+        let exempt = super::privacy::chat_ghost_exempt(&self.local_pool, account, chat).await;
+        let suppressed =
+            !force && !exempt && (ghost.hide_read_receipts || ghost.dont_read_messages);
+        if !suppressed {
             let client = self.sync_client(account).await?;
             if !client.is_connected() {
                 return Err(ApiError::new(

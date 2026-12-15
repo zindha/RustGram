@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use native_host::State;
+use serde::{Deserialize, Serialize};
 use vaegram::{
     enums::ReportReason,
     types::{Chat, InputPhoneContact, User},
@@ -322,6 +322,34 @@ pub async fn update_my_profile(
         request = request.bio(bio);
     }
     let me = request.await.map_err(sdk_error)?;
+    let chat = client.get_chat(me.id).await.map_err(sdk_error)?;
+    full_profile(&state, &account_id, &client, chat).await
+}
+
+#[native_host::command]
+pub async fn set_my_photo(
+    state: State<'_, Arc<TelegramState>>,
+    account_id: String,
+    path: String,
+) -> Result<ManagedProfile, String> {
+    let client = account_client(&state, &account_id).await?;
+    client
+        .set_profile_photo(std::path::Path::new(&path))
+        .await
+        .map_err(sdk_error)?;
+    let me = client.get_me().await.map_err(sdk_error)?;
+    let chat = client.get_chat(me.id).await.map_err(sdk_error)?;
+    full_profile(&state, &account_id, &client, chat).await
+}
+
+#[native_host::command]
+pub async fn remove_my_photo(
+    state: State<'_, Arc<TelegramState>>,
+    account_id: String,
+) -> Result<ManagedProfile, String> {
+    let client = account_client(&state, &account_id).await?;
+    client.remove_profile_photo().await.map_err(sdk_error)?;
+    let me = client.get_me().await.map_err(sdk_error)?;
     let chat = client.get_chat(me.id).await.map_err(sdk_error)?;
     full_profile(&state, &account_id, &client, chat).await
 }

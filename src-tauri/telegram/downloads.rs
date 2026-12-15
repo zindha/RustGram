@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use native_host::Emitter;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::io::Write as _;
-use native_host::Emitter;
 use tokio::task::JoinHandle;
 use vaegram::Client;
 

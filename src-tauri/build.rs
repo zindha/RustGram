@@ -8,9 +8,8 @@ fn main() {
     if let Ok(lib_dir) = std::env::var("NTGCALLS_LIB_DIR") {
         let dll = std::path::Path::new(&lib_dir).join("ntgcalls.dll");
         if dll.is_file() {
-            let mut destinations = vec![
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ntgcalls.dll"),
-            ];
+            let mut destinations =
+                vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ntgcalls.dll")];
             if let Ok(out_dir) = std::env::var("OUT_DIR") {
                 if let Some(profile_dir) = std::path::Path::new(&out_dir).ancestors().nth(3) {
                     destinations.push(profile_dir.join("ntgcalls.dll"));

@@ -31,21 +31,93 @@ pub struct PrivacySetting {
     pub rules: Vec<PrivacyRuleDto>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GhostSettings {
     pub hide_read_receipts: bool,
     pub hide_typing: bool,
     pub hide_online: bool,
+    #[serde(default)]
+    pub dont_read_messages: bool,
+    #[serde(default)]
+    pub dont_read_stories: bool,
 }
 
-impl Default for GhostSettings {
-    fn default() -> Self {
-        Self {
-            hide_read_receipts: false,
-            hide_typing: false,
-            hide_online: false,
-        }
+pub(crate) async fn ghost_for(pool: &SqlitePool, account: &str) -> GhostSettings {
+    read_json::<GhostSettings>(pool, &format!("ghost:{account}"))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+pub(crate) async fn chat_ghost_exempt(pool: &SqlitePool, account: &str, chat: &str) -> bool {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
+            .bind(format!("ghost_exempt:{account}:{chat}"))
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+    value.as_deref() == Some("1")
+}
+
+async fn write_kv(pool: &SqlitePool, key: &str, value: &str) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO privacy_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(pool)
+    .await
+    .map_err(|_| GHOST_ERROR.to_owned())?;
+    Ok(())
+}
+
+impl TelegramState {
+    pub async fn ghost_settings_for(&self, account: &str) -> GhostSettings {
+        ghost_for(&self.local_pool, account).await
+    }
+
+    pub async fn set_chat_ghost_exempt(
+        &self,
+        account: &str,
+        chat: &str,
+        exempt: bool,
+    ) -> Result<(), String> {
+        require_account(self, account).await?;
+        super::validate_chat_id(chat).map_err(|error| error.message.to_owned())?;
+        write_kv(
+            &self.local_pool,
+            &format!("ghost_exempt:{account}:{chat}"),
+            if exempt { "1" } else { "0" },
+        )
+        .await
+    }
+
+    pub async fn chat_ghost_exempt(&self, account: &str, chat: &str) -> bool {
+        chat_ghost_exempt(&self.local_pool, account, chat).await
+    }
+
+    pub async fn anti_recall_enabled(&self, account: &str) -> bool {
+        let value: Option<String> =
+            sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
+                .bind(format!("anti_recall:{account}"))
+                .fetch_optional(&self.local_pool)
+                .await
+                .ok()
+                .flatten();
+        value.as_deref() == Some("1")
+    }
+
+    pub async fn set_anti_recall(&self, account: &str, enabled: bool) -> Result<(), String> {
+        require_account(self, account).await?;
+        write_kv(
+            &self.local_pool,
+            &format!("anti_recall:{account}"),
+            if enabled { "1" } else { "0" },
+        )
+        .await
     }
 }
 
@@ -327,14 +399,6 @@ pub async fn set_ghost_settings(
     Ok(settings)
 }
 
-pub(crate) async fn ghost_reads_suppressed(pool: &SqlitePool, account: &str) -> bool {
-    read_json::<GhostSettings>(pool, &format!("ghost:{account}"))
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|settings| settings.hide_read_receipts)
-}
-
 fn sanitize_proxy(proxy: &Proxy) -> ProxyStatus {
     let (scheme, host, port): (&str, &str, u16) = match proxy {
         Proxy::Socks5 { host, port, .. } => ("socks5", host.as_str(), *port),
@@ -500,18 +564,20 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        assert!(!ghost_reads_suppressed(&pool, "a").await);
+        assert!(!ghost_for(&pool, "a").await.hide_read_receipts);
         let settings = GhostSettings {
             hide_read_receipts: true,
             hide_typing: true,
             hide_online: false,
+            dont_read_messages: false,
+            dont_read_stories: false,
         };
         sqlx::query("INSERT INTO privacy_settings(key,value) VALUES('ghost:a',?)")
             .bind(serde_json::to_string(&settings).unwrap())
             .execute(&pool)
             .await
             .unwrap();
-        assert!(ghost_reads_suppressed(&pool, "a").await);
-        assert!(!ghost_reads_suppressed(&pool, "b").await);
+        assert!(ghost_for(&pool, "a").await.hide_read_receipts);
+        assert!(!ghost_for(&pool, "b").await.hide_read_receipts);
     }
 }

@@ -20,16 +20,20 @@ fn icon_pack(pack: &str) -> Result<IconPack, String> {
         "amber" => ("amber", include_bytes!("../icons/packs/amber.ico")),
         _ => return Err("Unknown icon pack.".into()),
     };
-    Ok(IconPack { name, ico: ico.as_slice() })
+    Ok(IconPack {
+        name,
+        ico: ico.as_slice(),
+    })
 }
 
 /// Materializes the pack's `.ico` into `dir`, returning its path. Reuses the file
 /// when it already matches, so repeated applies do not rewrite.
 fn ensure_icon_file(dir: &std::path::Path, pack: &IconPack) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir)
-        .map_err(|_| "Could not create the app icon folder.".to_owned())?;
+    std::fs::create_dir_all(dir).map_err(|_| "Could not create the app icon folder.".to_owned())?;
     let path = dir.join(format!("{}-v1.ico", pack.name));
-    let matches = std::fs::read(&path).map(|existing| existing == pack.ico).unwrap_or(false);
+    let matches = std::fs::read(&path)
+        .map(|existing| existing == pack.ico)
+        .unwrap_or(false);
     if !matches {
         use std::io::Write;
         let mut temporary = tempfile::NamedTempFile::new_in(dir)
@@ -72,7 +76,10 @@ mod win32 {
 
     fn wide(path: &Path) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
-        path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+        path.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
     }
 
     /// Loads an icon from the `.ico` file at the given system-metric size.
@@ -95,7 +102,8 @@ mod win32 {
     fn apply(hwnd: HWND, path: &Path) -> Result<(), String> {
         let big_size = unsafe { GetSystemMetrics(SM_CXICON) };
         let small_size = unsafe { GetSystemMetrics(SM_CXSMICON) };
-        let big = load_icon(path, big_size).ok_or_else(|| "Could not load the icon file.".to_owned())?;
+        let big =
+            load_icon(path, big_size).ok_or_else(|| "Could not load the icon file.".to_owned())?;
         let small = load_icon(path, small_size).ok_or_else(|| {
             unsafe { DestroyIcon(big) };
             "Could not load the small icon file.".to_owned()

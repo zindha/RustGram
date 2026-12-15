@@ -5,6 +5,7 @@ pub mod database;
 pub mod key;
 pub mod legacy;
 pub mod migrations;
+pub mod platform;
 pub mod retention;
 pub mod session_storage;
 

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  fmt:
+    name: Format check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      - name: Check native crates formatting
+        run: |
+          cargo fmt --manifest-path native/native-host/Cargo.toml --all -- --check
+          cargo fmt --manifest-path native/native-macros/Cargo.toml --all -- --check
+
+  # A full build/test job is not wired up yet: it needs the prebuilt OpenSSL
+  # under .openssl/ and the ntgcalls shared libraries (see README "Build" and
+  # "Setup"), which a fresh runner does not have. Provisioning those is the
+  # remaining step before `cargo test` can run in CI.

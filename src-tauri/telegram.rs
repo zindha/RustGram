@@ -15,6 +15,7 @@ pub mod privacy;
 pub mod search;
 pub mod security;
 pub mod social;
+pub mod stories;
 pub mod updates;
 pub mod uploads;
 
@@ -317,6 +318,50 @@ impl TelegramState {
         drop(_gate);
         self.media_clear_cache(account).await?;
         Ok(result)
+    }
+
+    pub async fn export_chat_history(
+        &self,
+        account: &str,
+        chat: &str,
+    ) -> Result<(String, String, usize), String> {
+        self.require_cached_account(account).await?;
+        validate_chat_id(chat).map_err(|error| error.message.to_owned())?;
+        let title = self
+            .cache
+            .chat(account, chat)
+            .await?
+            .map(|row| row.title)
+            .unwrap_or_else(|| chat.to_owned());
+        let mut messages = Vec::new();
+        let mut before: Option<i32> = None;
+        loop {
+            let page = self.cache.page(account, chat, before).await?;
+            if page.messages.is_empty() {
+                break;
+            }
+            let oldest = page.messages.iter().map(|message| message.id).min();
+            let count = page.messages.len();
+            messages.extend(page.messages);
+            if count < cache::PAGE_SIZE {
+                break;
+            }
+            before = oldest;
+            if before.is_none() {
+                break;
+            }
+        }
+        messages.sort_by_key(|message| message.id);
+        let count = messages.len();
+        let json = serde_json::json!({
+            "chat": title,
+            "chatId": chat,
+            "account": account,
+            "exportedMessages": count,
+            "messages": messages,
+        })
+        .to_string();
+        Ok((json, title, count))
     }
 
     async fn build_client(&self, session: Arc<SqliteSessionStorage>) -> Result<Client, ApiError> {

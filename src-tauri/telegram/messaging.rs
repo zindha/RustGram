@@ -68,7 +68,125 @@ pub fn migrations() -> Vec<Migration> {
           OR NEW.send_when_online<>OLD.send_when_online
           OR NEW.entities IS NOT OLD.entities
         BEGIN SELECT RAISE(ABORT,'Immutable outbox binding'); END;",
+    }, Migration {
+        version: 21,
+        description: "rich_message_media_previews",
+        kind: MigrationKind::Up,
+        sql: "ALTER TABLE conversation_messages ADD COLUMN webpage TEXT;
+        ALTER TABLE conversation_messages ADD COLUMN location TEXT;
+        ALTER TABLE conversation_messages ADD COLUMN contact TEXT;
+        ALTER TABLE conversation_messages ADD COLUMN checklist TEXT;",
+    }, Migration {
+        version: 22,
+        description: "anti_recall_flags",
+        kind: MigrationKind::Up,
+        sql: "ALTER TABLE conversation_messages ADD COLUMN deleted_local INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE conversation_messages ADD COLUMN edit_history TEXT;",
+    }, Migration {
+        version: 23,
+        description: "paid_media_previews",
+        kind: MigrationKind::Up,
+        sql: "ALTER TABLE conversation_messages ADD COLUMN paid_media TEXT;",
     }]
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkEntry {
+    pub chat_id: String,
+    pub message_id: i32,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkView {
+    pub chat_id: String,
+    pub chat_title: String,
+    pub message_id: i32,
+    pub text: String,
+    pub date: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineResultView {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub thumb: Option<InlineThumb>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InlineThumb {
+    Url(String),
+    Bytes(Vec<u8>),
+}
+
+fn web_document_url(document: &vaegram::raw::base::WebDocument) -> Option<String> {
+    use vaegram::raw::base;
+    match document {
+        base::WebDocument::WebDocument(doc) => Some(doc.url.clone()),
+        base::WebDocument::WebDocumentNoProxy(doc) => Some(doc.url.clone()),
+    }
+}
+
+fn cached_size_bytes(size: &vaegram::raw::base::PhotoSize) -> Option<Vec<u8>> {
+    use vaegram::raw::base;
+    match size {
+        base::PhotoSize::PhotoCachedSize(cached) => Some(cached.bytes.clone()),
+        base::PhotoSize::PhotoStrippedSize(stripped) => Some(stripped.bytes.clone()),
+        _ => None,
+    }
+}
+
+fn photo_thumb(photo: &vaegram::raw::base::Photo) -> Option<InlineThumb> {
+    use vaegram::raw::base;
+    let base::Photo::Photo(photo) = photo else {
+        return None;
+    };
+    photo
+        .sizes
+        .iter()
+        .find_map(cached_size_bytes)
+        .map(InlineThumb::Bytes)
+}
+
+fn document_thumb(document: &vaegram::raw::base::Document) -> Option<InlineThumb> {
+    use vaegram::raw::base;
+    let base::Document::Document(document) = document else {
+        return None;
+    };
+    document
+        .thumbs
+        .iter()
+        .flat_map(|sizes| sizes.iter())
+        .find_map(cached_size_bytes)
+        .map(InlineThumb::Bytes)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GiftView {
+    pub id: i64,
+    pub emoji: String,
+    pub title: String,
+    pub stars: i64,
+    pub sold_out: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendChecklistRequest {
+    pub title: String,
+    pub tasks: Vec<String>,
+    pub others_can_add: bool,
+    pub others_can_mark: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendEffectRequest {
+    pub text: String,
+    pub reply_to_id: Option<i32>,
+    pub silent: bool,
+    pub effect_id: i64,
+    pub format: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, FromRow)]
@@ -536,6 +654,610 @@ impl TelegramState {
         Ok(())
     }
 
+    pub async fn send_checklist(
+        &self,
+        account: &str,
+        chat: &str,
+        request: SendChecklistRequest,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        let title = request.title.trim();
+        let tasks: Vec<String> = request
+            .tasks
+            .into_iter()
+            .map(|task| task.trim().to_owned())
+            .filter(|task| !task.is_empty())
+            .collect();
+        if title.is_empty()
+            || title.chars().count() > 255
+            || tasks.is_empty()
+            || tasks.len() > 100
+            || tasks.iter().any(|task| task.chars().count() > 255)
+        {
+            return Err(ApiError::new(
+                "invalid_checklist",
+                "A checklist needs a title and between 1 and 100 tasks.",
+            ));
+        }
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let mut checklist = vaegram::types::InputChecklist::new(title.to_owned());
+        for (index, task) in tasks.iter().enumerate() {
+            checklist = checklist.task(index as i32 + 1, task.clone());
+        }
+        if request.others_can_add {
+            checklist = checklist.others_can_add_tasks();
+        }
+        if request.others_can_mark {
+            checklist = checklist.others_can_mark_tasks_as_done();
+        }
+        let message = match client.send_checklist(chat_id, checklist).await {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the checklist locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
+    pub async fn list_message_effects(
+        &self,
+        account: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<Vec<vaegram::types::AvailableEffect>, ApiError> {
+        let client = self.messaging_client(account).await?;
+        match client.get_available_effects().await {
+            Ok(effects) => Ok(effects),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn unlock_paid_media(
+        &self,
+        account: &str,
+        chat: &str,
+        message_id: i32,
+        app: &native_host::AppHandle,
+    ) -> Result<(), ApiError> {
+        use vaegram::raw::{base, functions, types};
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let peer = match client.resolve_peer(chat_id).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let invoice =
+            base::InputInvoice::InputInvoiceMessage(Box::new(types::InputInvoiceMessage {
+                peer: peer.clone(),
+                msg_id: message_id,
+            }));
+        let form_request = functions::payments::GetPaymentForm {
+            invoice: invoice.clone(),
+            theme_params: None,
+        };
+        let form = match client.invoke(&form_request).await {
+            Ok(form) => form,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let form_id = match &form {
+            base::payments::PaymentForm::PaymentForm(form) => form.form_id,
+            base::payments::PaymentForm::PaymentFormStars(form) => form.form_id,
+            base::payments::PaymentForm::PaymentFormStarGift(form) => form.form_id,
+        };
+        let send_request = functions::payments::SendStarsForm { form_id, invoice };
+        if let Err(error) = client.invoke(&send_request).await {
+            return Err(self.conversation_error(account, app, &error).await);
+        }
+        let extended_request = functions::messages::GetExtendedMedia {
+            peer,
+            id: vec![message_id],
+        };
+        let _ = client.invoke(&extended_request).await;
+        Ok(())
+    }
+
+    pub async fn toggle_checklist_task(
+        &self,
+        account: &str,
+        chat: &str,
+        message_id: i32,
+        task_id: i32,
+        done: bool,
+        app: &native_host::AppHandle,
+    ) -> Result<(), ApiError> {
+        use vaegram::raw::functions;
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let peer = match client.resolve_peer(chat_id).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let request = functions::messages::ToggleTodoCompleted {
+            peer,
+            msg_id: message_id,
+            completed: if done { vec![task_id] } else { Vec::new() },
+            incompleted: if done { Vec::new() } else { vec![task_id] },
+        };
+        match client.invoke(&request).await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn send_message_with_effect(
+        &self,
+        account: &str,
+        chat: &str,
+        request: SendEffectRequest,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        let parsed = parse_text(&request.text, request.format.as_deref())?;
+        validate_reply(request.reply_to_id)?;
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let mut send = client.send_message(chat_id, parsed);
+        if let Some(reply_id) = request.reply_to_id {
+            send = send.reply_to(vaegram::types::ReplyParameters::new(reply_id));
+        }
+        if request.silent {
+            send = send.disable_notification();
+        }
+        let request = send.message_effect_id(request.effect_id);
+        let message = match request.await {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
+    pub async fn set_bookmark(
+        &self,
+        account: &str,
+        chat: &str,
+        message_id: i32,
+        bookmarked: bool,
+    ) -> Result<(), ApiError> {
+        self.require_cached_account(account)
+            .await
+            .map_err(|_| ApiError::unauthorized())?;
+        let chat = validate_chat_id(chat)?.to_string();
+        validate_reply(Some(message_id))?;
+        let key = format!("bookmarks:{account}");
+        let existing = self.bookmark_entries(account).await;
+        let mut entries: Vec<BookmarkEntry> = existing
+            .into_iter()
+            .filter(|entry| !(entry.chat_id == chat && entry.message_id == message_id))
+            .collect();
+        if bookmarked {
+            entries.push(BookmarkEntry {
+                chat_id: chat,
+                message_id,
+            });
+        }
+        let value = serde_json::to_string(&entries).map_err(|_| ApiError::storage())?;
+        sqlx::query("INSERT INTO privacy_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(&key)
+            .bind(value)
+            .execute(&self.local_pool)
+            .await
+            .map_err(|_| ApiError::storage())?;
+        Ok(())
+    }
+
+    async fn bookmark_entries(&self, account: &str) -> Vec<BookmarkEntry> {
+        let value: Option<String> =
+            sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
+                .bind(format!("bookmarks:{account}"))
+                .fetch_optional(&self.local_pool)
+                .await
+                .ok()
+                .flatten();
+        value
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub async fn list_bookmarks(&self, account: &str) -> Result<Vec<BookmarkView>, ApiError> {
+        self.require_cached_account(account)
+            .await
+            .map_err(|_| ApiError::unauthorized())?;
+        let mut views = Vec::new();
+        for entry in self.bookmark_entries(account).await {
+            let message = self
+                .cache
+                .message(account, &entry.chat_id, entry.message_id)
+                .await
+                .map_err(cache_error)?;
+            let Some(message) = message else { continue };
+            let title = self
+                .cache
+                .chat(account, &entry.chat_id)
+                .await
+                .map_err(cache_error)?
+                .map(|chat| chat.title)
+                .unwrap_or_else(|| entry.chat_id.clone());
+            views.push(BookmarkView {
+                chat_id: entry.chat_id,
+                chat_title: title,
+                message_id: entry.message_id,
+                text: message.text,
+                date: message.date,
+            });
+        }
+        Ok(views)
+    }
+
+    pub async fn inline_bot_results(
+        &self,
+        account: &str,
+        chat: &str,
+        bot: &str,
+        query: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<(i64, Vec<InlineResultView>), ApiError> {
+        use vaegram::raw::{base, functions, types};
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let peer = match client.resolve_peer(chat_id).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let bot_ref = if bot.parse::<i64>().is_ok() {
+            bot.to_owned()
+        } else {
+            format!("@{bot}")
+        };
+        let bot_peer = match client.resolve_peer(bot_ref.as_str()).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let bot_input = match bot_peer {
+            base::InputPeer::InputPeerUser(user) => {
+                base::InputUser::InputUser(Box::new(types::InputUser {
+                    user_id: user.user_id,
+                    access_hash: user.access_hash,
+                }))
+            }
+            _ => {
+                return Err(ApiError::new(
+                    "invalid_bot",
+                    "That username is not an inline bot.",
+                ))
+            }
+        };
+        let request = functions::messages::GetInlineBotResults {
+            bot: bot_input,
+            peer,
+            geo_point: None,
+            query: query.to_owned(),
+            offset: String::new(),
+        };
+        let response = match client.invoke(&request).await {
+            Ok(response) => response,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let base::messages::BotResults::BotResults(results) = response;
+        let views = results
+            .results
+            .iter()
+            .filter_map(|result| match result {
+                base::BotInlineResult::BotInlineResult(item) => Some(InlineResultView {
+                    id: item.id.clone(),
+                    title: item.title.clone().unwrap_or_else(|| item.r#type.clone()),
+                    description: item.description.clone().unwrap_or_default(),
+                    thumb: item
+                        .thumb
+                        .as_ref()
+                        .and_then(web_document_url)
+                        .map(InlineThumb::Url),
+                }),
+                base::BotInlineResult::BotInlineMediaResult(item) => Some(InlineResultView {
+                    id: item.id.clone(),
+                    title: item.title.clone().unwrap_or_else(|| item.r#type.clone()),
+                    description: item.description.clone().unwrap_or_default(),
+                    thumb: item
+                        .photo
+                        .as_ref()
+                        .and_then(photo_thumb)
+                        .or_else(|| item.document.as_ref().and_then(document_thumb)),
+                }),
+            })
+            .collect();
+        Ok((results.query_id, views))
+    }
+
+    pub async fn send_inline_result(
+        &self,
+        account: &str,
+        chat: &str,
+        query_id: i64,
+        result_id: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        use vaegram::raw::functions;
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let peer = match client.resolve_peer(chat_id).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let mut random_bytes = [0u8; 8];
+        getrandom::fill(&mut random_bytes)
+            .map_err(|_| ApiError::new("random_error", "Could not prepare the send request."))?;
+        let request = functions::messages::SendInlineBotResult {
+            silent: false,
+            background: false,
+            clear_draft: false,
+            hide_via: false,
+            peer,
+            reply_to: None,
+            random_id: i64::from_le_bytes(random_bytes),
+            query_id,
+            id: result_id.to_owned(),
+            schedule_date: None,
+            send_as: None,
+            quick_reply_shortcut: None,
+            allow_paid_stars: None,
+        };
+        if let Err(error) = client.invoke(&request).await {
+            return Err(self.conversation_error(account, app, &error).await);
+        }
+        let latest = match client.get_chat_history(chat_id).limit(1).await {
+            Ok(messages) => messages,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let message = latest.into_iter().next().ok_or_else(|| {
+            ApiError::new(
+                "telegram_error",
+                "Telegram did not return the sent inline result.",
+            )
+        })?;
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
+    pub async fn send_location(
+        &self,
+        account: &str,
+        chat: &str,
+        latitude: f64,
+        longitude: f64,
+        live_period: Option<i32>,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        if !latitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !longitude.is_finite()
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            return Err(ApiError::new(
+                "invalid_location",
+                "Enter valid latitude (-90..90) and longitude (-180..180) values.",
+            ));
+        }
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let mut request = client.send_location(chat_id, latitude, longitude);
+        if let Some(period) = live_period {
+            request = request.live_period(period);
+        }
+        let message = match request.await {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
+    pub async fn send_story_reply(
+        &self,
+        account: &str,
+        chat: &str,
+        story_id: i32,
+        text: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        let parsed = parse_text(text, Some("plain"))?;
+        validate_reply(Some(story_id))?;
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let request = client
+            .send_message(chat_id, parsed)
+            .reply_to(vaegram::types::ReplyParameters::story(chat_id, story_id));
+        let message = match request.await {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
+    pub async fn list_gifts(
+        &self,
+        account: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<Vec<GiftView>, ApiError> {
+        let client = self.messaging_client(account).await?;
+        match client.get_available_gifts().await {
+            Ok(gifts) => Ok(gifts
+                .into_iter()
+                .map(|gift| GiftView {
+                    id: gift.id,
+                    emoji: gift.sticker.emoji.clone().unwrap_or_default(),
+                    title: gift.title.clone().unwrap_or_default(),
+                    stars: gift.star_count,
+                    sold_out: gift.is_sold_out,
+                })
+                .collect()),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn send_gift(
+        &self,
+        account: &str,
+        chat: &str,
+        gift_id: i64,
+        app: &native_host::AppHandle,
+    ) -> Result<(), ApiError> {
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        match client.send_gift(chat_id, gift_id).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn open_web_view(
+        &self,
+        account: &str,
+        chat: &str,
+        bot_id: i64,
+        url: Option<&str>,
+        app: &native_host::AppHandle,
+    ) -> Result<(String, Option<i64>), ApiError> {
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let mut request = client.request_web_view(chat_id, bot_id);
+        if let Some(url) = url {
+            request = request.url(url.to_owned());
+        }
+        match request.await {
+            Ok(session) => Ok((session.view.url, session.view.query_id)),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn prolong_web_view(
+        &self,
+        account: &str,
+        chat: &str,
+        bot_id: i64,
+        query_id: i64,
+        app: &native_host::AppHandle,
+    ) -> Result<(), ApiError> {
+        use vaegram::raw::{base, functions, types};
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let peer = match client.resolve_peer(chat_id).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let bot_peer = match client.resolve_peer(bot_id.to_string().as_str()).await {
+            Ok(peer) => peer,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let bot = match bot_peer {
+            base::InputPeer::InputPeerUser(user) => {
+                base::InputUser::InputUser(Box::new(types::InputUser {
+                    user_id: user.user_id,
+                    access_hash: user.access_hash,
+                }))
+            }
+            _ => return Err(ApiError::new("invalid_bot", "That peer is not a bot user.")),
+        };
+        let request = functions::messages::ProlongWebView {
+            silent: false,
+            peer,
+            bot,
+            query_id,
+            reply_to: None,
+            send_as: None,
+        };
+        match client.invoke(&request).await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(self.conversation_error(account, app, &error).await),
+        }
+    }
+
+    pub async fn send_voice_note(
+        &self,
+        account: &str,
+        chat: &str,
+        path: &std::path::Path,
+        duration_secs: i32,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let message = match client
+            .send_voice(chat_id, path)
+            .duration(duration_secs.max(1))
+            .await
+        {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
     pub async fn list_drafts(&self, account: &str) -> Result<Vec<ChatDraft>, ApiError> {
         self.require_cached_account(account)
             .await
@@ -955,6 +1677,13 @@ mod tests {
             reactions: Vec::new(),
             poll: None,
             inline_keyboard: Vec::new(),
+            webpage: None,
+            location: None,
+            contact: None,
+            checklist: None,
+            paid_media: None,
+            deleted_local: false,
+            edit_history: Vec::new(),
         };
         cache
             .apply_live_message("a", chat.clone(), message.clone(), false)

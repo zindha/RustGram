@@ -27,6 +27,7 @@ pub struct PollView {
     pub quiz: bool,
     pub correct_option_ids: Vec<usize>,
     pub explanation: Option<String>,
+    pub chosen_option_ids: Vec<usize>,
 }
 
 pub(super) fn project_poll(poll: &Poll) -> PollView {
@@ -50,6 +51,7 @@ pub(super) fn project_poll(poll: &Poll) -> PollView {
         quiz: poll.kind == PollType::Quiz,
         correct_option_ids: poll.correct_option_ids.clone(),
         explanation: poll.explanation.clone(),
+        chosen_option_ids: Vec::new(),
     }
 }
 
@@ -182,22 +184,30 @@ impl TelegramState {
             Ok(poll) => poll,
             Err(error) => return Err(self.conversation_error(account, app, &error).await),
         };
-        // Refresh the cached message so the poll counts survive a reload.
+        // Refresh the cached message so the poll counts survive a reload,
+        // recording this account's choice (the SDK Poll drops chosen state).
         if let Ok(messages) = client.get_messages(chat_id, &[message_id]).await {
             if let Some(message) = messages.into_iter().flatten().next() {
+                let mut projected = project_message(account, &message);
+                if let Some(cached_poll) = &mut projected.poll {
+                    cached_poll.chosen_option_ids =
+                        positions.iter().map(|index| *index as i32).collect();
+                }
                 let _ = self
                     .cache
                     .apply_live_message(
                         account,
                         project_chat(account, &message.chat),
-                        project_message(account, &message),
+                        projected,
                         false,
                     )
                     .await
                     .map(|events| emit_events(app, events));
             }
         }
-        Ok(project_poll(&poll))
+        let mut view = project_poll(&poll);
+        view.chosen_option_ids = positions;
+        Ok(view)
     }
 
     pub async fn get_poll(
@@ -238,7 +248,10 @@ impl TelegramState {
             ));
         }
         if message_id <= 0 {
-            return Err(ApiError::new("invalid_message_id", "Choose a valid poll message."));
+            return Err(ApiError::new(
+                "invalid_message_id",
+                "Choose a valid poll message.",
+            ));
         }
         let chat_id = validate_chat_id(chat)?;
         let client = self.poll_client(account).await?;
@@ -246,7 +259,8 @@ impl TelegramState {
         if let Err(error) = client.add_poll_option(chat_id, message_id, text).await {
             return Err(self.conversation_error(account, app, &error).await);
         }
-        self.refresh_poll_message(account, chat_id, message_id, app).await;
+        self.refresh_poll_message(account, chat_id, message_id, app)
+            .await;
         let poll = match client.get_poll_results(chat_id, message_id).await {
             Ok(poll) => poll,
             Err(error) => return Err(self.conversation_error(account, app, &error).await),
@@ -262,7 +276,10 @@ impl TelegramState {
         app: &native_host::AppHandle,
     ) -> Result<PollView, ApiError> {
         if message_id <= 0 {
-            return Err(ApiError::new("invalid_message_id", "Choose a valid poll message."));
+            return Err(ApiError::new(
+                "invalid_message_id",
+                "Choose a valid poll message.",
+            ));
         }
         let chat_id = validate_chat_id(chat)?;
         let client = self.poll_client(account).await?;
@@ -300,7 +317,9 @@ impl TelegramState {
         message_id: i32,
         app: &native_host::AppHandle,
     ) {
-        let Ok(client) = self.poll_client(account).await else { return };
+        let Ok(client) = self.poll_client(account).await else {
+            return;
+        };
         if let Ok(messages) = client.get_messages(chat_id, &[message_id]).await {
             if let Some(message) = messages.into_iter().flatten().next() {
                 let _ = self

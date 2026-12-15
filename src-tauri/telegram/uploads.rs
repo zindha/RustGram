@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
 use native_host::Emitter;
+use serde::Serialize;
 use vaegram::raw::{base, functions, types};
 use vaegram::Client;
 

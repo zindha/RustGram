@@ -75,6 +75,65 @@ pub struct MessagePoll {
     pub quiz: bool,
     pub correct_option_ids: Vec<i32>,
     pub explanation: Option<String>,
+    /// Options this account voted for. The SDK's Poll carries no chosen
+    /// state, so this is recorded locally when a vote succeeds here.
+    #[serde(default)]
+    pub chosen_option_ids: Vec<i32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageWebPage {
+    pub url: String,
+    pub display_url: String,
+    pub site_name: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageLocation {
+    pub latitude: String,
+    pub longitude: String,
+    pub live_period: Option<i32>,
+    pub title: Option<String>,
+    pub address: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageContact {
+    pub phone_number: String,
+    pub first_name: String,
+    pub last_name: Option<String>,
+    pub user_id: Option<i64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageChecklistTask {
+    pub id: i32,
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagePaidMedia {
+    pub stars: i64,
+    pub purchased: bool,
+    pub kind: String,
+    pub preview_b64: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageChecklist {
+    pub title: String,
+    pub others_can_add: bool,
+    pub others_can_mark: bool,
+    pub tasks: Vec<MessageChecklistTask>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +167,20 @@ pub struct ConversationMessage {
     pub poll: Option<MessagePoll>,
     #[serde(default)]
     pub inline_keyboard: Vec<Vec<InlineKeyboardButtonView>>,
+    #[serde(default)]
+    pub webpage: Option<MessageWebPage>,
+    #[serde(default)]
+    pub location: Option<MessageLocation>,
+    #[serde(default)]
+    pub contact: Option<MessageContact>,
+    #[serde(default)]
+    pub checklist: Option<MessageChecklist>,
+    #[serde(default)]
+    pub deleted_local: bool,
+    #[serde(default)]
+    pub edit_history: Vec<String>,
+    #[serde(default)]
+    pub paid_media: Option<MessagePaidMedia>,
 }
 
 impl<'r> FromRow<'r, SqliteRow> for ConversationMessage {
@@ -123,6 +196,26 @@ impl<'r> FromRow<'r, SqliteRow> for ConversationMessage {
             .try_get::<Option<String>, _>("inline_keyboard")?
             .and_then(|value| serde_json::from_str(&value).ok())
             .unwrap_or_default();
+        let webpage = row
+            .try_get::<Option<String>, _>("webpage")?
+            .and_then(|value| serde_json::from_str(&value).ok());
+        let location = row
+            .try_get::<Option<String>, _>("location")?
+            .and_then(|value| serde_json::from_str(&value).ok());
+        let contact = row
+            .try_get::<Option<String>, _>("contact")?
+            .and_then(|value| serde_json::from_str(&value).ok());
+        let checklist = row
+            .try_get::<Option<String>, _>("checklist")?
+            .and_then(|value| serde_json::from_str(&value).ok());
+        let deleted_local = row.try_get::<i64, _>("deleted_local").map(|v| v != 0)?;
+        let edit_history = row
+            .try_get::<Option<String>, _>("edit_history")?
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default();
+        let paid_media = row
+            .try_get::<Option<String>, _>("paid_media")?
+            .and_then(|value| serde_json::from_str(&value).ok());
         Ok(Self {
             account_id: row.try_get("account_id")?,
             id: row.try_get("id")?,
@@ -143,6 +236,13 @@ impl<'r> FromRow<'r, SqliteRow> for ConversationMessage {
             reactions,
             poll,
             inline_keyboard,
+            webpage,
+            location,
+            contact,
+            checklist,
+            deleted_local,
+            edit_history,
+            paid_media,
         })
     }
 }
@@ -189,6 +289,8 @@ pub enum ConversationChange {
         chat_id: String,
         messages: Vec<ConversationMessage>,
         chat: ConversationChat,
+        #[serde(default)]
+        notify: bool,
     },
     Deleted {
         chat_id: String,
@@ -225,11 +327,12 @@ pub enum ConnectionState {
 }
 
 pub fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 5,
-        description: "account_conversation_cache",
-        kind: MigrationKind::Up,
-        sql: "CREATE TABLE IF NOT EXISTS conversation_state (
+    vec![
+        Migration {
+            version: 5,
+            description: "account_conversation_cache",
+            kind: MigrationKind::Up,
+            sql: "CREATE TABLE IF NOT EXISTS conversation_state (
             account_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0,
             needs_login INTEGER NOT NULL DEFAULT 0
         );
@@ -253,12 +356,14 @@ pub fn migrations() -> Vec<Migration> {
             permanent INTEGER NOT NULL, revision INTEGER NOT NULL,
             PRIMARY KEY(account_id,chat_id,id)
         );",
-    }, Migration {
-        version: 20,
-        description: "message_inline_keyboard",
-        kind: MigrationKind::Up,
-        sql: "ALTER TABLE conversation_messages ADD COLUMN inline_keyboard TEXT;",
-    }]
+        },
+        Migration {
+            version: 20,
+            description: "message_inline_keyboard",
+            kind: MigrationKind::Up,
+            sql: "ALTER TABLE conversation_messages ADD COLUMN inline_keyboard TEXT;",
+        },
+    ]
 }
 
 fn database_error(error: sqlx::Error) -> String {
@@ -468,6 +573,7 @@ impl ConversationCache {
                         chat_id,
                         messages,
                         chat,
+                        notify: false,
                     },
                 ));
             }
@@ -515,10 +621,21 @@ impl ConversationCache {
         .fetch_all(&mut *tx)
         .await
         .map_err(database_error)?;
+        let keep_deleted = anti_recall_enabled_in(&mut tx, account).await?;
         for message in candidates {
             if !ids.contains(&message.id) {
-                tombstone(&mut tx, account, chat, message.id, false, revision).await?;
-                remove_message(&mut tx, account, chat, message.id).await?;
+                if keep_deleted {
+                    sqlx::query("UPDATE conversation_messages SET deleted_local=1 WHERE account_id=? AND chat_id=? AND id=?")
+                        .bind(account)
+                        .bind(chat)
+                        .bind(message.id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(database_error)?;
+                } else {
+                    tombstone(&mut tx, account, chat, message.id, false, revision).await?;
+                    remove_message(&mut tx, account, chat, message.id).await?;
+                }
             }
         }
         for mut message in messages {
@@ -609,11 +726,11 @@ impl ConversationCache {
             chat.last_message_id = old.last_message_id;
             chat.last_message_date = old.last_message_date;
         }
-        if is_new
+        let notify = is_new
             && old_message.is_none()
             && !message.outgoing
-            && message.id > chat.read_inbox_max_id
-        {
+            && message.id > chat.read_inbox_max_id;
+        if notify {
             chat.unread_count = chat.unread_count.saturating_add(1);
         }
         if message.id >= chat.last_message_id {
@@ -630,6 +747,7 @@ impl ConversationCache {
                 chat_id: chat.id.clone(),
                 messages: vec![message],
                 chat,
+                notify,
             },
         )])
     }
@@ -672,6 +790,7 @@ impl ConversationCache {
                 chat_id: chat_row.id.clone(),
                 messages: vec![message],
                 chat: chat_row,
+                notify: false,
             },
         )])
     }
@@ -687,9 +806,12 @@ impl ConversationCache {
         }
         let mut tx = self.pool.begin().await.map_err(database_error)?;
         let revision = bump(&mut tx, account).await?;
+        let keep_deleted = anti_recall_enabled_in(&mut tx, account).await?;
         let mut affected: BTreeMap<String, Vec<i32>> = BTreeMap::new();
         for &id in ids {
-            tombstone(&mut tx, account, chat.unwrap_or(""), id, true, revision).await?;
+            if !keep_deleted {
+                tombstone(&mut tx, account, chat.unwrap_or(""), id, true, revision).await?;
+            }
             if let Some(chat) = chat {
                 affected.entry(chat.into()).or_default().push(id);
             } else {
@@ -717,7 +839,17 @@ impl ConversationCache {
                         chat.unread_count = (chat.unread_count - 1).max(0);
                     }
                 }
-                remove_message(&mut tx, account, &chat_id, id).await?;
+                if keep_deleted {
+                    sqlx::query("UPDATE conversation_messages SET deleted_local=1 WHERE account_id=? AND chat_id=? AND id=?")
+                        .bind(account)
+                        .bind(&chat_id)
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(database_error)?;
+                } else {
+                    remove_message(&mut tx, account, &chat_id, id).await?;
+                }
             }
             if let Some(chat) = chat.as_mut() {
                 if message_ids.contains(&chat.last_message_id) {
@@ -921,6 +1053,19 @@ async fn blocked(
     }))
 }
 
+async fn anti_recall_enabled_in(
+    connection: &mut SqliteConnection,
+    account: &str,
+) -> Result<bool, String> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
+            .bind(format!("anti_recall:{account}"))
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(database_error)?;
+    Ok(value.as_deref() == Some("1"))
+}
+
 async fn write_message(
     connection: &mut SqliteConnection,
     message: &mut ConversationMessage,
@@ -972,8 +1117,28 @@ async fn write_message(
             && old.reactions == message.reactions
             && old.poll == message.poll
             && old.inline_keyboard == message.inline_keyboard
+            && old.webpage == message.webpage
+            && old.location == message.location
+            && old.contact == message.contact
+            && old.checklist == message.checklist
+            && old.deleted_local == message.deleted_local
+            && old.edit_history == message.edit_history
+            && old.paid_media == message.paid_media
         {
             return Ok(false);
+        }
+        // Anti-recall: keep prior texts when the message content changes.
+        if old.text != message.text && !old.text.is_empty() {
+            let mut history = old.edit_history.clone();
+            if history.last() != Some(&old.text) {
+                history.push(old.text.clone());
+            }
+            while history.len() > 5 {
+                history.remove(0);
+            }
+            message.edit_history = history;
+        } else {
+            message.edit_history = old.edit_history.clone();
         }
     }
     message.revision = revision;
@@ -989,13 +1154,47 @@ async fn write_message(
         .map_err(|_| "Message entities could not be encoded".to_owned())?;
     let inline_keyboard = serde_json::to_string(&message.inline_keyboard)
         .map_err(|_| "Message keyboard could not be encoded".to_owned())?;
-    sqlx::query("INSERT INTO conversation_messages(account_id,chat_id,id,text,outgoing,document_name,has_document,date,edit_date,revision,reply_to_id,quote_text,reactions,poll,entities,inline_keyboard)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,chat_id,id) DO UPDATE SET text=excluded.text,outgoing=excluded.outgoing,
+    let webpage = message
+        .webpage
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| "Message link preview could not be encoded".to_owned())?;
+    let location = message
+        .location
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| "Message location could not be encoded".to_owned())?;
+    let contact = message
+        .contact
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| "Message contact could not be encoded".to_owned())?;
+    let checklist = message
+        .checklist
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| "Message checklist could not be encoded".to_owned())?;
+    let edit_history = serde_json::to_string(&message.edit_history)
+        .map_err(|_| "Message edit history could not be encoded".to_owned())?;
+    let paid_media = message
+        .paid_media
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| "Message paid media could not be encoded".to_owned())?;
+    sqlx::query("INSERT INTO conversation_messages(account_id,chat_id,id,text,outgoing,document_name,has_document,date,edit_date,revision,reply_to_id,quote_text,reactions,poll,entities,inline_keyboard,webpage,location,contact,checklist,deleted_local,edit_history,paid_media)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,chat_id,id) DO UPDATE SET text=excluded.text,outgoing=excluded.outgoing,
         document_name=excluded.document_name,has_document=excluded.has_document,date=excluded.date,edit_date=excluded.edit_date,revision=excluded.revision,
-        reply_to_id=excluded.reply_to_id,quote_text=excluded.quote_text,reactions=excluded.reactions,poll=excluded.poll,entities=excluded.entities,inline_keyboard=excluded.inline_keyboard")
+        reply_to_id=excluded.reply_to_id,quote_text=excluded.quote_text,reactions=excluded.reactions,poll=excluded.poll,entities=excluded.entities,inline_keyboard=excluded.inline_keyboard,
+        webpage=excluded.webpage,location=excluded.location,contact=excluded.contact,checklist=excluded.checklist,deleted_local=excluded.deleted_local,edit_history=excluded.edit_history,paid_media=excluded.paid_media")
         .bind(&message.account_id).bind(&message.chat_id).bind(message.id).bind(&message.text).bind(message.outgoing)
         .bind(&message.document_name).bind(message.has_document).bind(message.date).bind(message.edit_date).bind(revision)
         .bind(message.reply_to_id).bind(&message.quote_text).bind(reactions).bind(poll).bind(entities).bind(inline_keyboard)
+        .bind(webpage).bind(location).bind(contact).bind(checklist).bind(i64::from(message.deleted_local)).bind(edit_history).bind(paid_media)
         .execute(&mut *connection).await.map_err(database_error)?;
     sqlx::query("DELETE FROM conversation_tombstones WHERE account_id=? AND chat_id=? AND id=? AND permanent=0")
         .bind(&message.account_id).bind(&message.chat_id).bind(message.id).execute(connection).await.map_err(database_error)?;
@@ -1159,6 +1358,13 @@ mod tests {
             reactions: Vec::new(),
             poll: None,
             inline_keyboard: Vec::new(),
+            webpage: None,
+            location: None,
+            contact: None,
+            checklist: None,
+            paid_media: None,
+            deleted_local: false,
+            edit_history: Vec::new(),
         }
     }
 
@@ -1346,10 +1552,14 @@ mod tests {
     async fn replay_edits_outgoing_and_reads_do_not_inflate_unread() {
         let cache = setup().await;
         let m = message("a", "1", 5);
-        cache
+        let incoming = cache
             .apply_live_message("a", chat("a", "1"), m.clone(), true)
             .await
             .unwrap();
+        assert_eq!(
+            serde_json::to_value(&incoming[0]).unwrap()["change"]["notify"],
+            true
+        );
         cache
             .apply_live_message("a", chat("a", "1"), m.clone(), true)
             .await
@@ -1357,10 +1567,14 @@ mod tests {
         let mut edit = m.clone();
         edit.text = "edited".into();
         edit.edit_date = Some(100);
-        cache
+        let edited = cache
             .apply_live_message("a", chat("a", "1"), edit, false)
             .await
             .unwrap();
+        assert_eq!(
+            serde_json::to_value(&edited[0]).unwrap()["change"]["notify"],
+            false
+        );
         cache
             .apply_live_message("a", chat("a", "1"), m, true)
             .await
@@ -1891,8 +2105,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(events.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&events[0]).unwrap()["change"]["notify"],
+            false
+        );
         assert!(matches!(&events[0].change,
-            ConversationChange::Messages { chat_id, messages, chat }
+            ConversationChange::Messages { chat_id, messages, chat, .. }
             if chat_id == "1" && chat.id == "1" && messages[0].reactions == reactions));
         let updated = cache.message("a", "1", 8).await.unwrap().unwrap();
         assert_eq!(updated.reactions, reactions);
@@ -1967,6 +2185,13 @@ mod local_data_tests {
             reactions: Vec::new(),
             poll: None,
             inline_keyboard: Vec::new(),
+            webpage: None,
+            location: None,
+            contact: None,
+            checklist: None,
+            paid_media: None,
+            deleted_local: false,
+            edit_history: Vec::new(),
         }
     }
 

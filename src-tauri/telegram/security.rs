@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use native_host::Emitter;
+use serde::{Deserialize, Serialize};
 use vaegram::raw::{base, functions};
 use vaegram::storage::Storage;
 use vaegram::types::User;

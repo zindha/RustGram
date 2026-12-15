@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
-use serde::Serialize;
 use native_host::Emitter;
+use serde::Serialize;
 use vaegram::raw::{base, functions, types};
 use vaegram::types::RawUpdate;
 use vaegram::Client;
@@ -86,9 +86,225 @@ pub struct CallRuntime {
     snapshot: StdMutex<CallSnapshot>,
     started: StdMutex<Option<Instant>>,
     connected_at: StdMutex<Option<i64>>,
+    remote_frame: SharedCallFrame,
+    local_frame: SharedCallFrame,
+    remote_decoder: StdMutex<Option<CallVideoDecoder>>,
+    local_decoder: StdMutex<Option<CallVideoDecoder>>,
+    remote_decoder_failed: AtomicBool,
+    local_decoder_failed: AtomicBool,
+}
+
+type SharedCallFrame = Arc<StdMutex<Option<(u32, u32, Vec<u8>)>>>;
+
+const CALL_VIDEO_W: u32 = 640;
+const CALL_VIDEO_H: u32 = 360;
+
+struct CallVideoDecoder {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    codec: ntgcalls::Codec,
+}
+
+impl Drop for CallVideoDecoder {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn spawn_call_decoder(
+    codec: ntgcalls::Codec,
+    rotation: ntgcalls::VideoRotation,
+    slot: SharedCallFrame,
+) -> Option<CallVideoDecoder> {
+    use std::io::Read as _;
+    let format = match codec {
+        ntgcalls::Codec::H264 => "h264",
+        ntgcalls::Codec::H265 => "hevc",
+        ntgcalls::Codec::Vp8 => "vp8",
+        ntgcalls::Codec::Vp9 => "vp9",
+        ntgcalls::Codec::Av1 => "av1",
+        _ => return None,
+    };
+    let transpose = match rotation {
+        ntgcalls::VideoRotation::VideoRotation0 => "",
+        ntgcalls::VideoRotation::VideoRotation90 => ",transpose=1",
+        ntgcalls::VideoRotation::VideoRotation180 => ",transpose=1,transpose=1",
+        ntgcalls::VideoRotation::VideoRotation270 => ",transpose=2",
+    };
+    let vf = format!(
+        "scale={CALL_VIDEO_W}:{CALL_VIDEO_H}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={CALL_VIDEO_W}:{CALL_VIDEO_H}:(ow-iw)/2:(oh-ih)/2{transpose}"
+    );
+    let mut child = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-fflags",
+            "nobuffer",
+            "-flags",
+            "low_delay",
+            "-f",
+            format,
+            "-i",
+            "pipe:0",
+            "-an",
+            "-vf",
+            &vf,
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take()?;
+    let mut stdout = child.stdout.take()?;
+    std::thread::spawn(move || {
+        let frame_size = (CALL_VIDEO_W * CALL_VIDEO_H * 3) as usize;
+        let mut buffer = vec![0u8; frame_size];
+        loop {
+            if stdout.read_exact(&mut buffer).is_err() {
+                break;
+            }
+            if let Ok(mut target) = slot.lock() {
+                *target = Some((CALL_VIDEO_W, CALL_VIDEO_H, buffer.clone()));
+            }
+        }
+    });
+    Some(CallVideoDecoder {
+        child,
+        stdin: Some(stdin),
+        codec,
+    })
+}
+
+fn rotate_rgb_cw(rgb: &[u8], width: u32, height: u32) -> (u32, u32, Vec<u8>) {
+    let (w, h) = (width as usize, height as usize);
+    let mut out = vec![0u8; rgb.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let src = (y * w + x) * 3;
+            let dst = (x * h + (h - 1 - y)) * 3;
+            out[dst] = rgb[src];
+            out[dst + 1] = rgb[src + 1];
+            out[dst + 2] = rgb[src + 2];
+        }
+    }
+    (height, width, out)
+}
+
+fn i420_to_rgb(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    rotation: ntgcalls::VideoRotation,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let y_size = w * h;
+    let uv_size = (w / 2) * (h / 2);
+    if data.len() < y_size + uv_size * 2 {
+        return None;
+    }
+    let step = if w > 640 { (w + 639) / 640 } else { 1 };
+    let out_w = w / step;
+    let out_h = h / step;
+    if out_w == 0 || out_h == 0 {
+        return None;
+    }
+    let y_plane = &data[..y_size];
+    let u_plane = &data[y_size..y_size + uv_size];
+    let v_plane = &data[y_size + uv_size..y_size + 2 * uv_size];
+    let chroma_w = w / 2;
+    let mut rgb = vec![0u8; out_w * out_h * 3];
+    for oy in 0..out_h {
+        for ox in 0..out_w {
+            let sx = ox * step;
+            let sy = oy * step;
+            let y = f32::from(y_plane[sy * w + sx]);
+            let cx = (sx / 2).min(chroma_w - 1);
+            let cy = (sy / 2).min(h / 2 - 1);
+            let u = f32::from(u_plane[cy * chroma_w + cx]) - 128.0;
+            let v = f32::from(v_plane[cy * chroma_w + cx]) - 128.0;
+            let index = (oy * out_w + ox) * 3;
+            rgb[index] = (y + 1.402 * v).clamp(0.0, 255.0) as u8;
+            rgb[index + 1] = (y - 0.34414 * u - 0.71414 * v).clamp(0.0, 255.0) as u8;
+            rgb[index + 2] = (y + 1.772 * u).clamp(0.0, 255.0) as u8;
+        }
+    }
+    let (w, h, rgb) = match rotation {
+        ntgcalls::VideoRotation::VideoRotation0 => (out_w as u32, out_h as u32, rgb),
+        ntgcalls::VideoRotation::VideoRotation90 => rotate_rgb_cw(&rgb, out_w as u32, out_h as u32),
+        ntgcalls::VideoRotation::VideoRotation180 => {
+            let mut flipped = Vec::with_capacity(rgb.len());
+            for pixel in rgb.chunks_exact(3).rev() {
+                flipped.extend_from_slice(pixel);
+            }
+            (out_w as u32, out_h as u32, flipped)
+        }
+        ntgcalls::VideoRotation::VideoRotation270 => {
+            let (w1, h1, first) = rotate_rgb_cw(&rgb, out_w as u32, out_h as u32);
+            rotate_rgb_cw(&first, w1, h1)
+        }
+    };
+    Some((w, h, rgb))
 }
 
 impl CallRuntime {
+    fn feed_call_frame(
+        &self,
+        local: bool,
+        codec: ntgcalls::Codec,
+        rotation: ntgcalls::VideoRotation,
+        data: &[u8],
+    ) {
+        use std::io::Write as _;
+        let (decoders, failed) = if local {
+            (&self.local_decoder, &self.local_decoder_failed)
+        } else {
+            (&self.remote_decoder, &self.remote_decoder_failed)
+        };
+        if failed.load(Ordering::Relaxed) {
+            return;
+        }
+        let slot = if local {
+            self.local_frame.clone()
+        } else {
+            self.remote_frame.clone()
+        };
+        let Ok(mut guard) = decoders.lock() else {
+            return;
+        };
+        let needs_spawn = match guard.as_ref() {
+            Some(decoder) => decoder.codec != codec,
+            None => true,
+        };
+        if needs_spawn {
+            *guard = spawn_call_decoder(codec, rotation, slot);
+            if guard.is_none() {
+                failed.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
+        let write_ok = {
+            let decoder = guard.as_mut().expect("decoder just spawned");
+            match decoder.stdin.as_mut() {
+                Some(stdin) => stdin.write_all(data).is_ok(),
+                None => false,
+            }
+        };
+        if !write_ok {
+            *guard = None;
+            failed.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn snapshot(&self) -> CallSnapshot {
         self.snapshot
             .lock()
@@ -184,12 +400,20 @@ impl CallRuntime {
             screen: None,
         };
         let playback = media.clone();
-        ntg_run!(self, |ntg| ntg.set_stream_sources(user_id, ntgcalls::StreamMode::Capture, &media))
-            .await
-            .map_err(|error| format!("Could not open call capture devices: {error}"))?;
-        ntg_run!(self, |ntg| ntg.set_stream_sources(user_id, ntgcalls::StreamMode::Playback, &playback))
-            .await
-            .map_err(|error| format!("Could not open call playback devices: {error}"))?;
+        ntg_run!(self, |ntg| ntg.set_stream_sources(
+            user_id,
+            ntgcalls::StreamMode::Capture,
+            &media
+        ))
+        .await
+        .map_err(|error| format!("Could not open call capture devices: {error}"))?;
+        ntg_run!(self, |ntg| ntg.set_stream_sources(
+            user_id,
+            ntgcalls::StreamMode::Playback,
+            &playback
+        ))
+        .await
+        .map_err(|error| format!("Could not open call playback devices: {error}"))?;
         Ok(())
     }
 
@@ -261,14 +485,16 @@ impl CallRuntime {
         Ok(())
     }
 
-    async fn exchange_and_confirm(&self, g_a_or_b: &[u8], key_fingerprint: i64) -> Result<(), String> {
+    async fn exchange_and_confirm(
+        &self,
+        g_a_or_b: &[u8],
+        key_fingerprint: i64,
+    ) -> Result<(), String> {
         let Some(peer) = self.peer() else {
             return Err("The call peer is unavailable.".into());
         };
         self.ensure_exchange(g_a_or_b, key_fingerprint).await?;
-        let auth_fingerprint = self
-            .auth_fingerprint
-            .load(Ordering::Acquire);
+        let auth_fingerprint = self.auth_fingerprint.load(Ordering::Acquire);
         let confirm = functions::phone::ConfirmCall {
             peer: input_call(peer.id, peer.access_hash),
             g_a: self
@@ -301,14 +527,19 @@ impl CallRuntime {
             return Err("The call peer is unavailable.".into());
         };
         let key = g_a_or_b.to_vec();
-        let auth = ntg_run!(self, |ntg| ntg.exchange_keys(peer.user_id, &key, key_fingerprint))
-            .await
-            .map_err(|error| format!("Could not complete call key exchange: {error}"))?;
+        let auth = ntg_run!(self, |ntg| ntg.exchange_keys(
+            peer.user_id,
+            &key,
+            key_fingerprint
+        ))
+        .await
+        .map_err(|error| format!("Could not complete call key exchange: {error}"))?;
         *self
             .auth_key
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(auth.g_a_or_b);
-        self.auth_fingerprint.store(auth.key_fingerprint, Ordering::Release);
+        self.auth_fingerprint
+            .store(auth.key_fingerprint, Ordering::Release);
         self.exchanged.store(true, Ordering::Release);
         Ok(())
     }
@@ -322,9 +553,15 @@ fn protocol() -> base::PhoneCallProtocol {
     let local = ntgcalls::NTgCalls::get_protocol().ok();
     base::PhoneCallProtocol::PhoneCallProtocol(Box::new(types::PhoneCallProtocol {
         udp_p2p: local.as_ref().is_none_or(|protocol| protocol.udp_p2p),
-        udp_reflector: local.as_ref().is_some_and(|protocol| protocol.udp_reflector),
-        min_layer: local.as_ref().map_or(PROTOCOL_MIN_LAYER, |protocol| protocol.min_layer),
-        max_layer: local.as_ref().map_or(PROTOCOL_MAX_LAYER, |protocol| protocol.max_layer),
+        udp_reflector: local
+            .as_ref()
+            .is_some_and(|protocol| protocol.udp_reflector),
+        min_layer: local
+            .as_ref()
+            .map_or(PROTOCOL_MIN_LAYER, |protocol| protocol.min_layer),
+        max_layer: local
+            .as_ref()
+            .map_or(PROTOCOL_MAX_LAYER, |protocol| protocol.max_layer),
         library_versions: local.map_or_else(Vec::new, |protocol| protocol.library_versions),
     }))
 }
@@ -350,6 +587,17 @@ impl CallManager {
             .unwrap_or_else(|error| error.into_inner())
             .get(account)
             .map_or_else(|| CallSnapshot::idle(account), |runtime| runtime.snapshot())
+    }
+
+    pub fn latest_frame(&self, account: &str, local: bool) -> Option<(u32, u32, Vec<u8>)> {
+        let runtime = self.runtime(account)?;
+        let slot = if local {
+            &runtime.local_frame
+        } else {
+            &runtime.remote_frame
+        };
+        let frame = slot.lock().ok()?.clone();
+        frame
     }
 
     pub fn remove(&self, account: &str) {
@@ -395,11 +643,19 @@ impl CallManager {
             snapshot: StdMutex::new(CallSnapshot::idle(account)),
             started: StdMutex::new(None),
             connected_at: StdMutex::new(None),
+            remote_frame: Arc::new(StdMutex::new(None)),
+            local_frame: Arc::new(StdMutex::new(None)),
+            remote_decoder: StdMutex::new(None),
+            local_decoder: StdMutex::new(None),
+            remote_decoder_failed: AtomicBool::new(false),
+            local_decoder_failed: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&runtime);
         ntg.on_signaling_data(move |_user_id, data| {
             if let Some(runtime) = weak.upgrade() {
-                native_host::async_runtime::spawn(async move { runtime.send_signaling(data).await });
+                native_host::async_runtime::spawn(
+                    async move { runtime.send_signaling(data).await },
+                );
             }
         });
         let weak = Arc::downgrade(&runtime);
@@ -407,6 +663,22 @@ impl CallManager {
             if let Some(runtime) = weak.upgrade() {
                 match info.state {
                     ntgcalls::ConnectionState::Connected => {
+                        if let Ok(mut decoder) = runtime.remote_decoder.lock() {
+                            *decoder = None;
+                        }
+                        if let Ok(mut decoder) = runtime.local_decoder.lock() {
+                            *decoder = None;
+                        }
+                        runtime
+                            .remote_decoder_failed
+                            .store(false, Ordering::Relaxed);
+                        runtime.local_decoder_failed.store(false, Ordering::Relaxed);
+                        if let Ok(mut frame) = runtime.remote_frame.lock() {
+                            *frame = None;
+                        }
+                        if let Ok(mut frame) = runtime.local_frame.lock() {
+                            *frame = None;
+                        }
                         *runtime
                             .connected_at
                             .lock()
@@ -414,12 +686,61 @@ impl CallManager {
                             Some(crate::local_data::now());
                         runtime.set_phase("active", "connected");
                     }
-                    ntgcalls::ConnectionState::Connecting => runtime.set_phase("connecting", "connecting"),
+                    ntgcalls::ConnectionState::Connecting => {
+                        runtime.set_phase("connecting", "connecting")
+                    }
                     ntgcalls::ConnectionState::Closed
                     | ntgcalls::ConnectionState::Failed
                     | ntgcalls::ConnectionState::Timeout => {
                         runtime.set_phase("ended", "closed");
                     }
+                }
+            }
+        });
+        let weak = Arc::downgrade(&runtime);
+        ntg.on_frames(move |_user_id, mode, device, frames| {
+            let is_remote = mode == ntgcalls::StreamMode::Playback;
+            if !is_remote && device != ntgcalls::StreamDevice::Camera {
+                return;
+            }
+            let Some(runtime) = weak.upgrade() else {
+                return;
+            };
+            for frame in &frames {
+                let codec = frame.frame_data.codec;
+                if codec == ntgcalls::Codec::I420 {
+                    let Some(converted) = i420_to_rgb(
+                        &frame.data,
+                        u32::from(frame.frame_data.width),
+                        u32::from(frame.frame_data.height),
+                        frame.frame_data.rotation,
+                    ) else {
+                        continue;
+                    };
+                    let slot = if is_remote {
+                        &runtime.remote_frame
+                    } else {
+                        &runtime.local_frame
+                    };
+                    if let Ok(mut target) = slot.lock() {
+                        *target = Some(converted);
+                    }
+                    break;
+                }
+                if matches!(
+                    codec,
+                    ntgcalls::Codec::H264
+                        | ntgcalls::Codec::H265
+                        | ntgcalls::Codec::Vp8
+                        | ntgcalls::Codec::Vp9
+                        | ntgcalls::Codec::Av1
+                ) {
+                    runtime.feed_call_frame(
+                        !is_remote,
+                        codec,
+                        frame.frame_data.rotation,
+                        &frame.data,
+                    );
                 }
             }
         });
@@ -434,12 +755,7 @@ impl CallManager {
         Ok(runtime)
     }
 
-    pub fn ensure_listener(
-        &self,
-        state: &Arc<TelegramState>,
-        account: &str,
-        client: &Client,
-    ) {
+    pub fn ensure_listener(&self, state: &Arc<TelegramState>, account: &str, client: &Client) {
         let inserted = self
             .listeners
             .lock()
@@ -463,7 +779,9 @@ impl CallManager {
     }
 
     async fn handle_update(&self, account: &str, update: &RawUpdate) {
-        let Some(runtime) = self.runtime(account) else { return };
+        let Some(runtime) = self.runtime(account) else {
+            return;
+        };
         match update.raw() {
             base::Update::UpdatePhoneCallSignalingData(data) => {
                 let Some(peer) = runtime.peer() else { return };
@@ -471,13 +789,16 @@ impl CallManager {
                     return;
                 }
                 let data = data.data.clone();
-                if let Err(error) = ntg_run!(runtime, |ntg| ntg.send_signaling_data(peer.user_id, &data)).await {
+                if let Err(error) =
+                    ntg_run!(runtime, |ntg| ntg.send_signaling_data(peer.user_id, &data)).await
+                {
                     eprintln!("[calls] receive signaling: {error}");
                 }
             }
             base::Update::UpdatePhoneCall(update) => match &update.phone_call {
                 base::PhoneCall::PhoneCallRequested(call) => {
-                    let pending = runtime.snapshot().phase == "idle" || runtime.snapshot().phase == "ended";
+                    let pending =
+                        runtime.snapshot().phase == "idle" || runtime.snapshot().phase == "ended";
                     if !pending {
                         return;
                     }
@@ -518,13 +839,20 @@ impl CallManager {
                         user_id: call.participant_id,
                         video: call.video,
                     });
-                    runtime.set_peer(Peer { id: call.id, access_hash: call.access_hash, ..peer });
+                    runtime.set_peer(Peer {
+                        id: call.id,
+                        access_hash: call.access_hash,
+                        ..peer
+                    });
                     if let Err(error) = runtime.exchange_and_confirm(&call.g_b, 0).await {
                         runtime.set_error(error);
                     }
                 }
                 base::PhoneCall::PhoneCall(call) => {
-                    if let Err(error) = runtime.ensure_exchange(&call.g_a_or_b, call.key_fingerprint).await {
+                    if let Err(error) = runtime
+                        .ensure_exchange(&call.g_a_or_b, call.key_fingerprint)
+                        .await
+                    {
                         runtime.set_error(error);
                     } else if let Err(error) = runtime.connect(call).await {
                         runtime.set_error(error);
@@ -688,8 +1016,8 @@ impl TelegramState {
         message_id: i32,
         to_lang: &str,
     ) -> Result<String, String> {
-        if !matches!(to_lang, "en" | "ar") {
-            return Err("Choose English or Arabic translation.".into());
+        if to_lang.len() != 2 || !to_lang.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+            return Err("Choose a two-letter target language code.".into());
         }
         let chat_id: i64 = chat_id
             .parse()
@@ -742,12 +1070,14 @@ impl TelegramState {
             .resolve_peer(chat_id)
             .await
             .map_err(|error| format!("Could not resolve the chat: {error}"))?;
-        let request = functions::messages::TranscribeAudio { peer, msg_id: message_id };
+        let request = functions::messages::TranscribeAudio {
+            peer,
+            msg_id: message_id,
+        };
         for attempt in 0..10 {
-            let response = client
-                .invoke(&request)
-                .await
-                .map_err(|error| format!("Telegram could not transcribe this voice message: {error}"))?;
+            let response = client.invoke(&request).await.map_err(|error| {
+                format!("Telegram could not transcribe this voice message: {error}")
+            })?;
             let base::messages::TranscribedAudio::TranscribedAudio(result) = response;
             if !result.pending {
                 return if result.text.trim().is_empty() {
@@ -767,6 +1097,23 @@ impl TelegramState {
         self.calls.snapshot(account)
     }
 
+    /// Register the incoming-call listener and create the per-account call
+    /// runtime up front. Without a runtime, `handle_update` drops incoming
+    /// calls, so this must run at sign-in rather than on the first outgoing call.
+    pub async fn ensure_call_listener(
+        self: &Arc<Self>,
+        account: &str,
+        app: &native_host::AppHandle,
+    ) -> Result<(), String> {
+        let client = self
+            .authorized_client(account)
+            .await
+            .map_err(|error| error.message)?;
+        self.calls.ensure_listener(self, account, &client);
+        self.calls.ensure_runtime(account, &client, app).await?;
+        Ok(())
+    }
+
     pub async fn start_call(
         self: &Arc<Self>,
         account: &str,
@@ -780,7 +1127,10 @@ impl TelegramState {
             .map_err(|error| error.message)?;
         self.calls.ensure_listener(self, account, &client);
         let runtime = self.calls.ensure_runtime(account, &client, app).await?;
-        if matches!(runtime.snapshot().phase.as_str(), "requesting" | "ringing" | "connecting" | "active") {
+        if matches!(
+            runtime.snapshot().phase.as_str(),
+            "requesting" | "ringing" | "connecting" | "active"
+        ) {
             return Err("A call is already in progress.".into());
         }
         let peer = client
@@ -788,14 +1138,19 @@ impl TelegramState {
             .await
             .map_err(|error| format!("Could not resolve this contact: {error}"))?;
         let input_user = match peer {
-            base::InputPeer::InputPeerUser(user) => base::InputUser::InputUser(Box::new(types::InputUser {
-                user_id: user.user_id,
-                access_hash: user.access_hash,
-            })),
+            base::InputPeer::InputPeerUser(user) => {
+                base::InputUser::InputUser(Box::new(types::InputUser {
+                    user_id: user.user_id,
+                    access_hash: user.access_hash,
+                }))
+            }
             _ => return Err("Calls require a private Telegram account.".into()),
         };
         let dh = client
-            .invoke(&functions::messages::GetDhConfig { version: 0, random_length: 256 })
+            .invoke(&functions::messages::GetDhConfig {
+                version: 0,
+                random_length: 256,
+            })
             .await
             .map_err(|error| format!("Could not prepare the call: {error}"))?;
         let dh = match dh {
@@ -847,7 +1202,10 @@ impl TelegramState {
                     user_id,
                     video,
                 });
-                if let Err(error) = runtime.exchange_and_confirm(&call.g_a_or_b, call.key_fingerprint).await {
+                if let Err(error) = runtime
+                    .exchange_and_confirm(&call.g_a_or_b, call.key_fingerprint)
+                    .await
+                {
                     runtime.set_error(error);
                 }
             }
@@ -879,7 +1237,10 @@ impl TelegramState {
             .clone()
             .ok_or_else(|| "The incoming call key is unavailable.".to_owned())?;
         let dh = client
-            .invoke(&functions::messages::GetDhConfig { version: 0, random_length: 256 })
+            .invoke(&functions::messages::GetDhConfig {
+                version: 0,
+                random_length: 256,
+            })
             .await
             .map_err(|error| format!("Could not prepare the call: {error}"))?;
         let dh = match dh {
@@ -899,9 +1260,13 @@ impl TelegramState {
         runtime.exchanged.store(false, Ordering::Release);
         runtime.connected.store(false, Ordering::Release);
         let hash = g_a_hash.clone();
-        let g_b = ntg_run!(runtime, |ntg| ntg.init_exchange(peer.user_id, &dh, Some(&hash)))
-            .await
-            .map_err(|error| format!("Could not accept the call key: {error}"))?;
+        let g_b = ntg_run!(runtime, |ntg| ntg.init_exchange(
+            peer.user_id,
+            &dh,
+            Some(&hash)
+        ))
+        .await
+        .map_err(|error| format!("Could not accept the call key: {error}"))?;
         let request = functions::phone::AcceptCall {
             peer: input_call(peer.id, peer.access_hash),
             g_b,
@@ -915,7 +1280,9 @@ impl TelegramState {
         match accepted.phone_call {
             base::PhoneCall::PhoneCall(call) => {
                 runtime.set_phase("connecting", "connecting");
-                runtime.ensure_exchange(&call.g_a_or_b, call.key_fingerprint).await?;
+                runtime
+                    .ensure_exchange(&call.g_a_or_b, call.key_fingerprint)
+                    .await?;
                 runtime.connect(&call).await?;
             }
             base::PhoneCall::PhoneCallAccepted(_) => {
@@ -973,6 +1340,62 @@ impl TelegramState {
         }
         runtime.update(|snapshot| snapshot.muted = muted);
         Ok(runtime.snapshot())
+    }
+
+    pub fn call_frame(&self, account: &str, local: bool) -> Option<(u32, u32, Vec<u8>)> {
+        self.calls.latest_frame(account, local)
+    }
+
+    pub async fn set_call_screen_share(
+        self: &Arc<Self>,
+        account: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
+        let runtime = self
+            .calls
+            .runtime(account)
+            .ok_or_else(|| "There is no active call.".to_owned())?;
+        let peer = runtime
+            .peer()
+            .ok_or_else(|| "There is no active call.".to_owned())?;
+        if !enabled {
+            let video = runtime.snapshot().video;
+            return runtime.configure_media(peer.user_id, video).await;
+        }
+        let microphone = ntgcalls::AudioDescription {
+            media_source: ntgcalls::MediaSource::Device,
+            sample_rate: 48_000,
+            channel_count: 1,
+            input: String::new(),
+            keep_open: true,
+            bitrate: None,
+            format: None,
+            max_delay_ms: None,
+        };
+        let speaker = microphone.clone();
+        let screen = ntgcalls::VideoDescription {
+            media_source: ntgcalls::MediaSource::Desktop,
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            input: String::new(),
+            keep_open: true,
+            format: None,
+        };
+        let media = ntgcalls::MediaDescription {
+            microphone: Some(microphone),
+            speaker: Some(speaker),
+            camera: None,
+            screen: Some(screen),
+        };
+        ntg_run!(runtime, |ntg| ntg.set_stream_sources(
+            peer.user_id,
+            ntgcalls::StreamMode::Capture,
+            &media
+        ))
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("Could not start screen sharing: {error}"))
     }
 }
 

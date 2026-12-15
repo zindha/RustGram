@@ -37,6 +37,10 @@ pub struct AppearanceSettings {
     pub locale: String,
     #[serde(default)]
     pub hidden_tabs: Vec<String>,
+    #[serde(default = "default_sort")]
+    pub chat_sort: String,
+    #[serde(default = "default_true")]
+    pub desktop_notifications: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -58,15 +62,33 @@ impl Default for AppearanceSettings {
             global_wallpaper: default_wallpaper(),
             locale: default_locale(),
             hidden_tabs: Vec::new(),
+            chat_sort: default_sort(),
+            desktop_notifications: true,
         }
     }
 }
 
-fn default_font() -> String { "system".into() }
-fn default_checks() -> String { "text".into() }
-fn default_icon() -> String { "classic".into() }
-fn default_wallpaper() -> String { "none".into() }
-fn default_locale() -> String { "en".into() }
+fn default_font() -> String {
+    "system".into()
+}
+fn default_checks() -> String {
+    "text".into()
+}
+fn default_icon() -> String {
+    "classic".into()
+}
+fn default_wallpaper() -> String {
+    "none".into()
+}
+fn default_locale() -> String {
+    "en".into()
+}
+fn default_sort() -> String {
+    "recent".into()
+}
+fn default_true() -> bool {
+    true
+}
 
 impl AppearanceSettings {
     fn validate(&self) -> Result<(), String> {
@@ -77,15 +99,50 @@ impl AppearanceSettings {
             || !matches!(self.bubble_style.as_str(), "rounded" | "square")
             || !matches!(self.sidebar_density.as_str(), "comfortable" | "compact")
             || !matches!(self.ui_font.as_str(), "system" | "segoe" | "serif" | "mono")
-            || !matches!(self.chat_font.as_str(), "system" | "segoe" | "serif" | "mono")
+            || !matches!(
+                self.chat_font.as_str(),
+                "system" | "segoe" | "serif" | "mono"
+            )
             || !matches!(self.check_style.as_str(), "text" | "symbols")
             || !matches!(self.icon_pack.as_str(), "classic" | "emerald" | "amber")
-            || !matches!(self.global_wallpaper.as_str(), "none" | "aurora" | "dusk" | "paper" | "dots" | "grid")
+            || !matches!(
+                self.global_wallpaper.as_str(),
+                "none" | "aurora" | "dusk" | "paper" | "dots" | "grid"
+            )
             || !matches!(self.locale.as_str(), "en" | "ar")
+            || !matches!(self.chat_sort.as_str(), "recent" | "name" | "unread")
             || self.hidden_tabs.len() > 16
-            || self.hidden_tabs.iter().any(|tab| !matches!(tab.as_str(), "All" | "Unread" | "Users" | "Groups" | "Channels" | "Bots" | "Favorites" | "Admin" | "Archive"))
-            || ["All", "Unread", "Users", "Groups", "Channels", "Bots", "Favorites", "Admin", "Archive"]
-                .iter().all(|tab| self.hidden_tabs.iter().any(|hidden| hidden.as_str() == *tab))
+            || self.hidden_tabs.iter().any(|tab| {
+                !matches!(
+                    tab.as_str(),
+                    "All"
+                        | "Unread"
+                        | "Users"
+                        | "Groups"
+                        | "Channels"
+                        | "Bots"
+                        | "Favorites"
+                        | "Admin"
+                        | "Archive"
+                )
+            })
+            || [
+                "All",
+                "Unread",
+                "Users",
+                "Groups",
+                "Channels",
+                "Bots",
+                "Favorites",
+                "Admin",
+                "Archive",
+            ]
+            .iter()
+            .all(|tab| {
+                self.hidden_tabs
+                    .iter()
+                    .any(|hidden| hidden.as_str() == *tab)
+            })
         {
             return Err("Appearance settings contain an invalid value.".into());
         }
@@ -104,16 +161,19 @@ impl AppearanceState {
     }
 
     pub async fn get(&self) -> Result<AppearanceSettings, String> {
-        let value: Option<String> = sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
-            .bind(KEY)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|_| "Could not read appearance settings.".to_owned())?;
+        let value: Option<String> =
+            sqlx::query_scalar("SELECT value FROM privacy_settings WHERE key=?")
+                .bind(KEY)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "Could not read appearance settings.".to_owned())?;
         let Some(value) = value else {
             return Ok(AppearanceSettings::default());
         };
-        let settings: AppearanceSettings = serde_json::from_str(&value)
-            .map_err(|_| "Saved appearance settings are invalid. Restore defaults or import a valid backup.".to_owned())?;
+        let settings: AppearanceSettings = serde_json::from_str(&value).map_err(|_| {
+            "Saved appearance settings are invalid. Restore defaults or import a valid backup."
+                .to_owned()
+        })?;
         settings.validate()?;
         Ok(settings)
     }
@@ -137,8 +197,11 @@ impl AppearanceState {
             serde_json::to_vec(&self.get().await?)
                 .map_err(|_| "Could not encode appearance backup.".to_owned())?,
         );
-        let protected = protect(json.as_slice()).map_err(|_| "Could not encrypt the appearance backup.".to_owned())?;
-        let parent = path.parent().ok_or_else(|| "Choose a valid backup folder.".to_owned())?;
+        let protected = protect(json.as_slice())
+            .map_err(|_| "Could not encrypt the appearance backup.".to_owned())?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "Choose a valid backup folder.".to_owned())?;
         let mut temporary = tempfile::NamedTempFile::new_in(parent)
             .map_err(|_| "Could not create the appearance backup file.".to_owned())?;
         temporary
@@ -161,8 +224,10 @@ impl AppearanceState {
         let bytes = Zeroizing::new(
             std::fs::read(path).map_err(|_| "Could not read the appearance backup.".to_owned())?,
         );
-        let plain = unprotect(bytes.as_slice())
-            .map_err(|_| "The appearance backup cannot be decrypted by this Windows user or is corrupt.".to_owned())?;
+        let plain = unprotect(bytes.as_slice()).map_err(|_| {
+            "The appearance backup cannot be decrypted by this Windows user or is corrupt."
+                .to_owned()
+        })?;
         let settings: AppearanceSettings = serde_json::from_slice(plain.as_slice())
             .map_err(|_| "The appearance backup content is invalid.".to_owned())?;
         settings.validate()?;
@@ -173,7 +238,10 @@ impl AppearanceState {
 fn validate_path(path: &Path, must_exist: bool) -> Result<(), String> {
     if !path.is_absolute()
         || path.file_name().and_then(|name| name.to_str()).is_none()
-        || path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.is_empty())
+        || path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.is_empty())
     {
         return Err("Choose an absolute backup file path.".into());
     }
@@ -188,7 +256,9 @@ fn validate_path(path: &Path, must_exist: bool) -> Result<(), String> {
 }
 
 #[native_host::command]
-pub async fn get_appearance_settings(state: native_host::State<'_, AppearanceState>) -> Result<AppearanceSettings, String> {
+pub async fn get_appearance_settings(
+    state: native_host::State<'_, AppearanceState>,
+) -> Result<AppearanceSettings, String> {
     state.get().await
 }
 
@@ -217,13 +287,15 @@ pub async fn import_appearance_settings(
 }
 
 #[native_host::command]
-pub async fn export_theme_link(state: native_host::State<'_, AppearanceState>) -> Result<String, String> {
+pub async fn export_theme_link(
+    state: native_host::State<'_, AppearanceState>,
+) -> Result<String, String> {
     theme_link(&state.get().await?)
 }
 
 fn theme_link(settings: &AppearanceSettings) -> Result<String, String> {
-    let json = serde_json::to_vec(settings)
-        .map_err(|_| "Could not encode the theme.".to_owned())?;
+    let json =
+        serde_json::to_vec(settings).map_err(|_| "Could not encode the theme.".to_owned())?;
     Ok(format!(
         "rustgram://theme/{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json)
@@ -263,8 +335,20 @@ mod tests {
     async fn navigation_cannot_hide_every_builtin_tab() {
         let state = state().await;
         let mut settings = AppearanceSettings::default();
-        settings.hidden_tabs = ["All", "Unread", "Users", "Groups", "Channels", "Bots", "Favorites", "Admin", "Archive"]
-            .into_iter().map(str::to_owned).collect();
+        settings.hidden_tabs = [
+            "All",
+            "Unread",
+            "Users",
+            "Groups",
+            "Channels",
+            "Bots",
+            "Favorites",
+            "Admin",
+            "Archive",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
         assert!(state.set(settings.clone()).await.is_err());
         assert!(parse_theme_link(&theme_link(&settings).unwrap()).is_err());
         assert_eq!(state.get().await.unwrap(), AppearanceSettings::default());
@@ -282,7 +366,10 @@ mod tests {
                 settings.global_wallpaper = wallpaper.into();
                 state.set(settings.clone()).await.unwrap();
                 assert_eq!(state.get().await.unwrap(), settings);
-                assert_eq!(parse_theme_link(&theme_link(&settings).unwrap()).unwrap(), settings);
+                assert_eq!(
+                    parse_theme_link(&theme_link(&settings).unwrap()).unwrap(),
+                    settings
+                );
             }
         }
         let saved = state.get().await.unwrap();
@@ -345,7 +432,10 @@ mod tests {
         state.set(settings.clone()).await.unwrap();
         state.export(&path).await.unwrap();
         assert!(std::fs::metadata(&path).unwrap().len() > 0);
-        assert!(!std::fs::read(&path).unwrap().windows(6).any(|bytes| bytes == b"light\""));
+        assert!(!std::fs::read(&path)
+            .unwrap()
+            .windows(6)
+            .any(|bytes| bytes == b"light\""));
         std::fs::write(&path, b"not-a-backup").unwrap();
         assert!(state.import(&path).await.is_err());
         assert_eq!(state.get().await.unwrap(), settings);

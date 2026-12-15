@@ -2,7 +2,20 @@
 name = "rustgram"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 description = "A native Telegram desktop client"
+
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+
+# opt-level 2 (not the default 3): rustc crashes with STATUS_STACK_BUFFER_OVERRUN
+# in the large `windows` crate at opt-level 3 on this machine. See README "Packaging".
+[profile.release]
+opt-level = 2
 
 [[bin]]
 name = "rustgram"
@@ -37,6 +50,11 @@ qrcodegen = "1.8"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 ntgcalls = "=4.0.0-beta07"
+rodio = { version = "0.20", default-features = false, features = ["symphonia-wav"] }
+notify-rust = "4"
+cpal = "0.15"
+imageproc = "0.25"
+wry = "0.53"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Graphics_Dwm", "Win32_System_Registry"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_LibraryLoader"] }

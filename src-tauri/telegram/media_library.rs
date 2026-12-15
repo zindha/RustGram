@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use base64::Engine;
+use native_host::State;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
-use native_host::State;
 use vaegram::raw::{base, functions, types, Serializable};
 use vaegram::types::{Media, Message};
 
@@ -204,6 +204,28 @@ fn project_media(account: &str, message: &Message) -> Option<(MessageMedia, Stri
             row.duration = m.duration as f64;
             m.file_id.clone()
         }
+        Media::PaidMedia(info) => match info.paid_media.first() {
+            Some(vaegram::types::PaidMedia::Photo(p)) => {
+                row.kind = "photo".into();
+                row.name = "paid_photo.jpg".into();
+                row.mime_type = "image/jpeg".into();
+                row.size = p.file_size;
+                row.width = p.width;
+                row.height = p.height;
+                p.file_id.clone()
+            }
+            Some(vaegram::types::PaidMedia::Video(v)) => {
+                row.kind = "video".into();
+                row.name = "paid_video.mp4".into();
+                row.mime_type = "video/mp4".into();
+                row.size = v.file_size;
+                row.width = v.width;
+                row.height = v.height;
+                row.duration = v.duration as f64;
+                v.file_id.clone()
+            }
+            _ => return None,
+        },
         Media::VideoNote(m) => {
             row.kind = "round".into();
             row.name = "round.mp4".into();

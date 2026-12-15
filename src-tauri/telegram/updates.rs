@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use serde::Serialize;
 use native_host::Emitter;
+use serde::Serialize;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use vaegram::enums::{ChatAction, ClientEvent, UserStatus};
@@ -356,7 +356,9 @@ async fn supervise(state: Arc<TelegramState>, context: Arc<Context>, bridge: Arc
     };
     bridge.attach(&client, &context.signals);
     register_handlers(&client, &context);
-    state.calls.ensure_listener(&state, &context.account_id, &client);
+    state
+        .calls
+        .ensure_listener(&state, &context.account_id, &client);
 
     let run = client.run();
     tokio::pin!(run);

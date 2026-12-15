@@ -17,6 +17,12 @@ const CONFIG_ERROR: &str = "The saved app lock settings could not be validated."
 #[serde(transparent)]
 pub struct SecretString(String);
 
+impl SecretString {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+}
+
 impl Drop for SecretString {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -241,7 +247,9 @@ pub async fn unlock_app(
 }
 
 #[native_host::command]
-pub async fn lock_app(state: native_host::State<'_, AppLockState>) -> Result<AppLockStatus, String> {
+pub async fn lock_app(
+    state: native_host::State<'_, AppLockState>,
+) -> Result<AppLockStatus, String> {
     state.lock().await
 }
 

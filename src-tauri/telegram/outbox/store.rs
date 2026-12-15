@@ -492,6 +492,19 @@ impl OutboxStore {
         .await
     }
 
+    pub(super) async fn pending_for_chat(
+        &self,
+        account: &str,
+        chat: &str,
+    ) -> Result<Option<OutboxItem>, String> {
+        sqlx::query_as::<_, Row>("SELECT * FROM outbox WHERE account_id=? AND chat_id=?
+            AND state IN ('queued','sending','uncertain','failed')
+            ORDER BY CASE state WHEN 'uncertain' THEN 0 WHEN 'failed' THEN 1 WHEN 'sending' THEN 2 ELSE 3 END,
+            COALESCE(schedule_date,created_at),sequence LIMIT 1")
+            .bind(account).bind(chat).fetch_optional(&self.pool).await.map_err(database_error)?
+            .map(|row| row.stored().map(|stored| stored.item)).transpose()
+    }
+
     pub async fn list(&self, account: &str) -> Result<Vec<OutboxItem>, String> {
         items(
             sqlx::query_as("SELECT * FROM outbox WHERE account_id=? ORDER BY sequence")
@@ -522,21 +535,20 @@ impl OutboxStore {
               OR (o.state='uncertain' AND o.next_attempt_at IS NOT NULL AND o.next_attempt_at<=?))
             AND COALESCE(o.schedule_date,0)<=?
             AND NOT EXISTS(SELECT 1 FROM outbox p WHERE p.account_id=o.account_id AND p.chat_id=o.chat_id
-              AND p.sequence<o.sequence AND p.state IN ('queued','sending','uncertain','failed'))
+              AND (p.state='sending' OR (p.state='uncertain' AND p.sequence<o.sequence)
+                OR (o.state='queued' AND p.state='queued' AND (COALESCE(p.schedule_date,p.created_at),p.sequence)<(COALESCE(o.schedule_date,o.created_at),o.sequence))))
             ORDER BY o.sequence LIMIT 1")
             .bind(account).bind(now).bind(now).bind(now).fetch_optional(&self.pool).await.map_err(database_error)?
             .map(Row::stored).transpose()
     }
 
     pub async fn next_due(&self, account: &str) -> Result<Option<i64>, String> {
-        sqlx::query_scalar("SELECT MIN(CASE
-            WHEN o.schedule_date IS NOT NULL AND (o.next_attempt_at IS NULL OR o.schedule_date<o.next_attempt_at)
-                THEN o.schedule_date
-            ELSE COALESCE(o.next_attempt_at,0) END)
+        sqlx::query_scalar("SELECT MIN(MAX(COALESCE(o.schedule_date,0),COALESCE(o.next_attempt_at,0)))
             FROM outbox o WHERE o.account_id=?
             AND (o.state='queued' OR (o.state='uncertain' AND o.next_attempt_at IS NOT NULL))
             AND NOT EXISTS(SELECT 1 FROM outbox p WHERE p.account_id=o.account_id AND p.chat_id=o.chat_id
-              AND p.sequence<o.sequence AND p.state IN ('queued','sending','uncertain','failed'))")
+              AND (p.state='sending' OR (p.state='uncertain' AND p.sequence<o.sequence)
+                OR (o.state='queued' AND p.state='queued' AND (COALESCE(p.schedule_date,p.created_at),p.sequence)<(COALESCE(o.schedule_date,o.created_at),o.sequence))))")
             .bind(account).fetch_one(&self.pool).await.map_err(database_error)
     }
 
@@ -555,7 +567,8 @@ impl OutboxStore {
               OR (state='uncertain' AND next_attempt_at IS NOT NULL AND next_attempt_at<=?))
             AND COALESCE(schedule_date,0)<=?
             AND NOT EXISTS(SELECT 1 FROM outbox p WHERE p.account_id=outbox.account_id AND p.chat_id=outbox.chat_id
-              AND p.sequence<outbox.sequence AND p.state IN ('queued','sending','uncertain','failed')) RETURNING *")
+              AND (p.state='sending' OR (p.state='uncertain' AND p.sequence<outbox.sequence)
+                OR (outbox.state='queued' AND p.state='queued' AND (COALESCE(p.schedule_date,p.created_at),p.sequence)<(COALESCE(outbox.schedule_date,outbox.created_at),outbox.sequence)))) RETURNING *")
             .bind(now).bind(account).bind(client_id).bind(expected_revision).bind(now).bind(now).bind(now)
             .fetch_optional(&mut *tx).await.map_err(database_error)?;
         tx.commit().await.map_err(database_error)?;
@@ -701,7 +714,9 @@ impl OutboxStore {
         )
         .bind(message_id)
         .bind(message_date)
-        .bind(cached)
+        // Telegram assigns scheduled sends a separate ID namespace. Only the
+        // eventual live message belongs in the conversation cache.
+        .bind(cached || existing.item.send_when_online)
         .bind(now)
         .bind(account)
         .bind(&existing.item.client_id)
@@ -1120,7 +1135,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fifo_barriers_do_not_block_other_peers_or_accounts() {
+    async fn failed_items_allow_later_sends_without_affecting_other_accounts() {
         let store = setup().await;
         let head = store
             .enqueue("a", "head", "1", "first", 1, 1, None)
@@ -1146,10 +1161,23 @@ mod tests {
                 .unwrap()
                 .item
                 .client_id,
-            "other"
+            "tail"
         );
-        assert!(store.claim("a", "tail", 1, 3).await.unwrap().is_none());
+        assert_eq!(store.next_due("a").await.unwrap(), Some(0));
+        let pending = store.pending_for_chat("a", "1").await.unwrap().unwrap();
+        assert_eq!(pending.client_id, "head");
+        assert!(pending.can_retry && pending.can_cancel);
+        assert!(store.pending_for_chat("b", "1").await.unwrap().is_none());
         store.cancel("a", "head", 4).await.unwrap();
+        assert_eq!(
+            store
+                .pending_for_chat("a", "1")
+                .await
+                .unwrap()
+                .unwrap()
+                .client_id,
+            "tail"
+        );
         assert_eq!(
             store
                 .next_ready("a", 4)
@@ -1593,6 +1621,82 @@ mod tests {
                 .client_id,
             "head"
         );
+    }
+
+    #[tokio::test]
+    async fn future_schedule_does_not_delay_immediate_or_earlier_sends() {
+        let store = setup().await;
+        for (client, date) in [("later", Some(100)), ("earlier", Some(50)), ("now", None)] {
+            let options = SendOptions {
+                schedule_date: date,
+                ..Default::default()
+            };
+            store
+                .enqueue_with_options(
+                    "a",
+                    client,
+                    "1",
+                    client,
+                    date.unwrap_or(1),
+                    1,
+                    None,
+                    options,
+                    &[],
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(store.next_due("a").await.unwrap(), Some(0));
+        let ready = store.next_ready("a", 2).await.unwrap().unwrap();
+        assert_eq!(ready.item.client_id, "now");
+        assert!(store
+            .claim("a", "now", ready.item.revision, 2)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(store.next_ready("a", 50).await.unwrap().is_none());
+        store.acknowledge("a", 1, 99, Some(3), 3).await.unwrap();
+        assert_eq!(store.next_due("a").await.unwrap(), Some(50));
+        assert_eq!(
+            store
+                .next_ready("a", 50)
+                .await
+                .unwrap()
+                .unwrap()
+                .item
+                .client_id,
+            "earlier"
+        );
+    }
+
+    #[tokio::test]
+    async fn online_delivery_uses_telegram_schedule_without_caching_scheduled_ids() {
+        let store = setup().await;
+        let options = SendOptions {
+            send_when_online: true,
+            ..Default::default()
+        };
+        store
+            .enqueue_with_options("a", "online", "1", "later", 42, 1, None, options, &[])
+            .await
+            .unwrap();
+        let item = store.next_ready("a", 1).await.unwrap().unwrap();
+        let peer = vaegram::raw::base::InputPeer::InputPeerUser(Box::new(
+            vaegram::raw::types::InputPeerUser {
+                user_id: 1,
+                access_hash: 1234,
+            },
+        ));
+        let request = super::super::transport::queued_request(peer, &item);
+        assert_eq!(request.schedule_date, Some(2_147_483_646));
+        assert_eq!(request.random_id, 42);
+        store
+            .claim("a", "online", item.item.revision, 2)
+            .await
+            .unwrap()
+            .unwrap();
+        store.acknowledge("a", 42, 9, None, 3).await.unwrap();
+        assert!(store.sent_pending("a", 10).await.unwrap().is_empty());
     }
 
     #[tokio::test]

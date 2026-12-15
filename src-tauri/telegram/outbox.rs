@@ -535,7 +535,14 @@ impl TelegramState {
                 quote_text: None,
                 reactions: Vec::new(),
                 poll: None,
-            inline_keyboard: Vec::new(),
+                inline_keyboard: Vec::new(),
+                webpage: None,
+                location: None,
+                contact: None,
+                checklist: None,
+                paid_media: None,
+                deleted_local: false,
+                edit_history: Vec::new(),
             };
             self.cache
                 .apply_outbox_message(&item.account_id, chat, message, &item.client_id)
@@ -711,6 +718,19 @@ impl TelegramState {
         self.emit_outbox(app, account, vec![item.clone()]);
         self.wake_account(account);
         Ok(item)
+    }
+
+    /// Returns the most urgent pending delivery in the selected conversation.
+    ///
+    /// # Errors
+    /// Returns an error if the account or local queue is unavailable.
+    pub async fn pending_delivery(
+        &self,
+        account: &str,
+        chat: &str,
+    ) -> Result<Option<OutboxItem>, String> {
+        self.require_cached_account(account).await?;
+        self.outbox.pending_for_chat(account, chat).await
     }
 
     pub async fn list_outbox(&self, account: &str) -> Result<Vec<OutboxItem>, String> {
@@ -1080,7 +1100,14 @@ mod recovery_tests {
                     quote_text: None,
                     reactions: Vec::new(),
                     poll: None,
-            inline_keyboard: Vec::new(),
+                    inline_keyboard: Vec::new(),
+                    webpage: None,
+                    location: None,
+                    contact: None,
+                    checklist: None,
+                    paid_media: None,
+                    deleted_local: false,
+                    edit_history: Vec::new(),
                 },
                 true,
             )

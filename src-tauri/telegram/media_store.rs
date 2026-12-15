@@ -497,6 +497,43 @@ impl Read for StreamReader {
         Ok(n)
     }
 }
+fn fmt_storage_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} {}", bytes, UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+fn directory_bytes(root: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_dir() {
+                stack.push(path);
+            } else if metadata.is_file() {
+                total = total.saturating_add(metadata.len());
+            }
+        }
+    }
+    total
+}
+
 impl TelegramState {
     fn media_path(&self, id: &str) -> Result<PathBuf, String> {
         if id.len() != 48 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -685,6 +722,38 @@ impl TelegramState {
         let _gate = self.local_data_gate.lock().await;
         self.require_cached_account(account).await?;
         self.media_clear_selected(account, None).await
+    }
+    pub async fn storage_report(&self, account: &str) -> Result<String, String> {
+        self.require_cached_account(account).await?;
+        let total = sqlx::query("SELECT COALESCE(SUM(((size+262143)/262144)*270336),0) AS bytes,COUNT(*) AS files,COALESCE(SUM(CASE WHEN pinned=1 OR EXISTS(SELECT 1 FROM media_pins p WHERE p.account_id=a.account_id AND p.asset_id=a.id) OR EXISTS(SELECT 1 FROM outbox o,json_each(o.media) j WHERE o.account_id=a.account_id AND o.state NOT IN ('sent','cancelled') AND json_extract(j.value,'$.assetId')=a.id) OR EXISTS(SELECT 1 FROM media_wallpapers w WHERE w.account_id=a.account_id AND w.asset_id=a.id) THEN ((size+262143)/262144)*270336 ELSE 0 END),0) AS pinned FROM media_assets a WHERE account_id=?").bind(account).fetch_one(&self.local_pool).await.map_err(|_|"Local media storage could not complete the operation".to_string())?;
+        let kinds = sqlx::query("SELECT kind,COUNT(*) AS files,COALESCE(SUM(size),0) AS bytes FROM media_assets WHERE account_id=? GROUP BY kind ORDER BY bytes DESC")
+            .bind(account)
+            .fetch_all(&self.local_pool)
+            .await
+            .map_err(|_| "Local media storage could not complete the operation".to_string())?;
+        let mut report = format!(
+            "Local storage\nMedia cache: {} in {} files ({} protected).",
+            fmt_storage_bytes(total.get::<i64, _>("bytes") as u64),
+            total.get::<i64, _>("files"),
+            fmt_storage_bytes(total.get::<i64, _>("pinned") as u64),
+        );
+        for row in &kinds {
+            report.push_str(&format!(
+                "\n{}: {} ({} files)",
+                row.get::<String, _>("kind"),
+                fmt_storage_bytes(row.get::<i64, _>("bytes") as u64),
+                row.get::<i64, _>("files"),
+            ));
+        }
+        let data_bytes = match &self.data_dir {
+            Ok(dir) => directory_bytes(dir),
+            Err(_) => 0,
+        };
+        report.push_str(&format!(
+            "\nDatabase & session files: {}",
+            fmt_storage_bytes(data_bytes)
+        ));
+        Ok(report)
     }
     pub async fn media_discard(&self, account: &str, id: &str) -> Result<(), String> {
         let _gate = self.local_data_gate.lock().await;

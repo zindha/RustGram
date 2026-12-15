@@ -101,7 +101,18 @@ pub async fn prepare(client: &Client, item: &StoredOutbox) -> Result<PreparedSen
         FailureStage::Preflight,
     )
     .await?;
-    let request = build_request(
+    let request = queued_request(peer, item);
+    Ok(PreparedSend {
+        client: client.clone(),
+        request: PreparedRequest::Text(request),
+    })
+}
+
+pub(super) fn queued_request(
+    peer: base::InputPeer,
+    item: &StoredOutbox,
+) -> functions::messages::SendMessage {
+    let mut request = build_request(
         peer,
         &item.item.text,
         item.random_id,
@@ -109,11 +120,12 @@ pub async fn prepare(client: &Client, item: &StoredOutbox) -> Result<PreparedSen
         item.item.silent,
         &item.item.entities,
     );
+    if item.item.send_when_online {
+        // Telegram's schedule_date sentinel for delivery when the peer comes online.
+        request.schedule_date = Some(0x7fff_fffe);
+    }
 
-    Ok(PreparedSend {
-        client: client.clone(),
-        request: PreparedRequest::Text(request),
-    })
+    request
 }
 
 /// Invokes the prepared raw request with a bounded timeout and accepts only correlated server proof.

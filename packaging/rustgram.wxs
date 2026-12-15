@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  RustGram per-user MSI installer (WiX Toolset v5+).
+  Build (after staging dist\RustGram via scripts\package-portable.ps1):
+    wix build packaging\rustgram.wxs -dExeTree=<abs path to dist\RustGram> -o dist\RustGram.msi
+  Or simply run scripts\build-msi.ps1.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="RustGram"
+    Manufacturer="RustGram"
+    Version="0.1.0"
+    UpgradeCode="{B8E3A5C2-7D4F-4E1A-9C6B-2F5D8A1E3C70}"
+    Scope="perUser"
+    Language="1033"
+    Compressed="yes">
+
+    <MajorUpgrade
+      Schedule="afterInstallInitialize"
+      DowngradeErrorMessage="A newer version of RustGram is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="RustGramIcon" SourceFile="$(var.ExeTree)\rustgram.exe" />
+
+    <Feature Id="MainFeature" Title="RustGram" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="NtgcallsDll" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLDIR" Name="RustGram">
+          <Component Id="MainExecutable" Guid="3F5A1C8E-9B2D-4A7F-8E6C-1D2B3A4F5E60">
+            <File Id="RustGramExe" Name="rustgram.exe"
+                  Source="$(var.ExeTree)\rustgram.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="NtgcallsDll" Guid="7E8F9A0B-1C2D-4E5F-A6B7-C8D9E0F1A2B3">
+            <File Id="NtgcallsDllFile" Name="ntgcalls.dll"
+                  Source="$(var.ExeTree)\ntgcalls.dll" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppProgramMenuFolder" Name="RustGram">
+        <Component Id="StartMenuShortcut" Guid="A1B2C3D4-E5F6-4718-9A2B-3C4D5E6F7A8B">
+          <Shortcut Id="StartMenuShortcut"
+                    Name="RustGram"
+                    Description="RustGram — native Telegram desktop client"
+                    Target="[INSTALLDIR]rustgram.exe"
+                    WorkingDirectory="INSTALLDIR"
+                    Icon="RustGramIcon"
+                    IconIndex="0" />
+          <RemoveFolder Id="RemoveAppProgramMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKCU"
+                         Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\RustGram"
+                         Name="DisplayName" Type="string" Value="RustGram" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>
