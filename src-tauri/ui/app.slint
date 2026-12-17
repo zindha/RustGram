@@ -24,10 +24,10 @@ export global Theme {
     in-out property <string> font: "Segoe UI Variable Text";
     in-out property <float> scale: 1.0;
     in-out property <bool> reduce-motion: false;
-    // Right-to-left UI (Arabic). Layouts are mirrored around the center; text and
-    // images are counter-rotated so glyphs stay readable.
+    // Right-to-left UI (Arabic): content is mirrored horizontally (scale-x -100%),
+    // and text/images are mirrored again so glyphs stay readable and upright.
     in-out property <bool> rtl: false;
-    in-out property <angle> mirror: rtl ? 180deg : 0deg;
+    in-out property <float> mirror: rtl ? -1 : 1;
 }
 
 export struct ChatRow {
@@ -311,7 +311,7 @@ component Avatar inherits Rectangle {
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
-        transform-rotation: -Theme.mirror;
+        transform-scale-x: -Theme.mirror * 100%;
     }
 }
 
@@ -336,7 +336,7 @@ component IconButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         source: root.icon;
         colorize: root.tint;
-        transform-rotation: -Theme.mirror;
+        transform-scale-x: -Theme.mirror * 100%;
     }
 
     touch := TouchArea {
@@ -364,7 +364,7 @@ component PrimaryButton inherits Rectangle {
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
-        transform-rotation: -Theme.mirror;
+        transform-scale-x: -Theme.mirror * 100%;
     }
 
     touch := TouchArea {
@@ -393,7 +393,7 @@ component QuietButton inherits Rectangle {
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
-        transform-rotation: -Theme.mirror;
+        transform-scale-x: -Theme.mirror * 100%;
     }
 
     touch := TouchArea {
@@ -661,7 +661,7 @@ component FolderTab inherits Rectangle {
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
-        transform-rotation: -Theme.mirror;
+        transform-scale-x: -Theme.mirror * 100%;
     }
 
     touch := TouchArea {
@@ -819,7 +819,7 @@ export component AppWindow inherits Window {
     in-out property <string> icon-pack-name: "classic";
     in-out property <string> locale-name: "en";
     private property <bool> rtl: Theme.rtl;
-    private property <angle> mirror: Theme.mirror;
+    private property <float> mirror: Theme.mirror;
     in-out property <bool> settings-open: false;
     in-out property <[ChatRow]> chats;
     in-out property <[MessageRow]> messages;
@@ -1730,9 +1730,10 @@ export component AppWindow inherits Window {
                 spacing: 0;
 
                 HorizontalLayout {
-                    // RTL: mirror this column around its center (both axes). Children
-                    // counter-rotate so text and images stay upright and readable.
-                    transform-rotation: root.mirror;
+                    // RTL: mirror this column horizontally. Children mirror again so
+                    // text and images stay upright and readable.
+                    transform-scale-x: root.mirror * 100%;
+                    transform-scale-y: 100%;
                     height: 44px;
                     spacing: 8px;
                     cross-axis-alignment: center;
@@ -2243,7 +2244,8 @@ export component AppWindow inherits Window {
 
                 Rectangle {
                     // RTL: mirror the chat column (the wallpaper image above stays unmirrored).
-                    transform-rotation: root.mirror;
+                    transform-scale-x: root.mirror * 100%;
+                    transform-scale-y: 100%;
                     height: 76px;
                     background: Theme.surface;
                     border-width: 1px;
@@ -4680,7 +4682,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Settings";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -4851,7 +4853,7 @@ export component AppWindow inherits Window {
                     spacing: 6px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Show chat counter";
                         color: Theme.body;
                         font-family: Theme.font;
@@ -4870,7 +4872,7 @@ export component AppWindow inherits Window {
                     spacing: 6px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Reduce motion";
                         color: Theme.body;
                         font-family: Theme.font;
@@ -4889,7 +4891,7 @@ export component AppWindow inherits Window {
                     spacing: 6px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "High contrast";
                         color: Theme.body;
                         font-family: Theme.font;
@@ -5005,7 +5007,7 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: "Interface and accent controls are in the sidebar.";
                     color: Theme.faint;
                     font-family: Theme.font;
@@ -5018,7 +5020,7 @@ export component AppWindow inherits Window {
                             spacing: 12px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Who can see me";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5036,7 +5038,7 @@ export component AppWindow inherits Window {
                                 spacing: 6px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: row.label;
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5056,7 +5058,7 @@ export component AppWindow inherits Window {
                             }
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Ghost mode";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5067,7 +5069,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Hide read receipts";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5088,7 +5090,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Hide typing status";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5109,7 +5111,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Hide online status";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5131,7 +5133,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Don't mark messages read";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5152,7 +5154,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Don't read stories";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5173,7 +5175,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Keep deleted & edited messages";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5189,7 +5191,7 @@ export component AppWindow inherits Window {
                             }
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Proxy";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5226,7 +5228,7 @@ export component AppWindow inherits Window {
                             }
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "App lock";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5234,7 +5236,7 @@ export component AppWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: root.lock-enabled ? "A passcode protects this device." : "No passcode is set.";
                                 color: Theme.muted;
                                 font-family: Theme.font;
@@ -5251,7 +5253,7 @@ export component AppWindow inherits Window {
                                 spacing: 6px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Auto-lock:";
                                     color: Theme.muted;
                                     font-family: Theme.font;
@@ -5268,7 +5270,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Lock on minimize";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5306,7 +5308,7 @@ export component AppWindow inherits Window {
 
                             Rectangle { height: 1px; background: Theme.line; }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Two-step verification";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5314,7 +5316,7 @@ export component AppWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: root.sec-2fa-enabled ? "Enabled" : "Not enabled";
                                 color: Theme.muted;
                                 font-family: Theme.font;
@@ -5329,7 +5331,7 @@ export component AppWindow inherits Window {
                             if root.sec-email-pattern != "" : VerticalLayout {
                                 spacing: 6px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "A recovery-email code is waiting for " + root.sec-email-pattern;
                                     color: Theme.muted;
                                     font-family: Theme.font;
@@ -5422,7 +5424,7 @@ export component AppWindow inherits Window {
 
                             Rectangle { height: 1px; background: Theme.line; }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Active sessions";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5442,7 +5444,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: session.label;
                                         color: Theme.body;
                                         font-family: Theme.font;
@@ -5450,7 +5452,7 @@ export component AppWindow inherits Window {
                                         overflow: elide;
                                     }
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: session.meta;
                                         color: Theme.faint;
                                         font-family: Theme.font;
@@ -5477,7 +5479,7 @@ export component AppWindow inherits Window {
                             spacing: 10px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "My profile";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5487,7 +5489,7 @@ export component AppWindow inherits Window {
                             if root.profile-name != "" : VerticalLayout {
                                 spacing: 2px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: root.profile-name;
                                     color: Theme.ink;
                                     font-family: Theme.font;
@@ -5587,7 +5589,7 @@ export component AppWindow inherits Window {
                             spacing: 10px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Accounts";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5599,7 +5601,7 @@ export component AppWindow inherits Window {
                                 spacing: 6px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: account.active ? account.name + " (active)" : account.name;
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5622,7 +5624,7 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Theme.line; }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Local data retention";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5650,7 +5652,7 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Theme.line; }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Media downloads";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5668,7 +5670,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Auto-download media";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5732,7 +5734,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Allow downloads on metered connections";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5822,7 +5824,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Desktop notifications";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5851,7 +5853,7 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Theme.line; }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Platform";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -5862,7 +5864,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Launch on Windows startup";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5880,7 +5882,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Notification sound";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5898,7 +5900,7 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "Close to tray";
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -5925,7 +5927,7 @@ export component AppWindow inherits Window {
                                 clicked => { root.register-deep-links(); }
                             }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Keyboard shortcuts: Ctrl+Shift+S streamer mode Â· Ctrl+V paste media into the composer Â· Enter send";
                                 color: Theme.faint;
                                 font-family: Theme.font;
@@ -5960,7 +5962,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Send a gift";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -5975,7 +5977,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.view-user-id != "" ? root.view-name : "";
                     color: Theme.muted;
                     font-family: Theme.font;
@@ -6002,7 +6004,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     width: 34px;
                                     text: gift.emoji;
                                     font-size: 20px;
@@ -6012,7 +6014,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: gift.title != "" ? gift.title : gift.emoji;
                                         color: Theme.body;
                                         font-family: Theme.font;
@@ -6020,7 +6022,7 @@ export component AppWindow inherits Window {
                                         overflow: elide;
                                     }
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: gift.sold-out ? "Sold out" : "â­ " + gift.stars;
                                         color: gift.sold-out ? Theme.danger : Theme.muted;
                                         font-family: Theme.font;
@@ -6105,7 +6107,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Bookmarks";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6139,7 +6141,7 @@ export component AppWindow inherits Window {
                                 padding-right: 10px;
                                 spacing: 1px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: bookmark.title;
                                     color: Theme.ink;
                                     font-family: Theme.font;
@@ -6148,7 +6150,7 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: bookmark.text;
                                     color: Theme.muted;
                                     font-family: Theme.font;
@@ -6156,7 +6158,7 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: bookmark.date-label;
                                     color: Theme.faint;
                                     font-family: Theme.font;
@@ -6187,7 +6189,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Downloads";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6220,7 +6222,7 @@ export component AppWindow inherits Window {
                         for dl in root.download-rows : VerticalLayout {
                             spacing: 4px;
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: dl.name;
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -6229,7 +6231,7 @@ export component AppWindow inherits Window {
                                 overflow: elide;
                             }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: dl.meta;
                                 color: Theme.faint;
                                 font-family: Theme.font;
@@ -6290,7 +6292,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Chat media";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6336,7 +6338,7 @@ export component AppWindow inherits Window {
                                 padding-right: 10px;
                                 spacing: 1px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: item.name;
                                     color: Theme.ink;
                                     font-family: Theme.font;
@@ -6344,7 +6346,7 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: item.kind + " Â· " + item.meta;
                                     color: Theme.faint;
                                     font-family: Theme.font;
@@ -6376,7 +6378,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Forward to";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6427,7 +6429,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Bot commands";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6461,7 +6463,7 @@ export component AppWindow inherits Window {
                                 padding-right: 10px;
                                 spacing: 1px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: "/" + entry.command;
                                     color: Theme.accent;
                                     font-family: Theme.font;
@@ -6469,7 +6471,7 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: entry.description;
                                     color: Theme.muted;
                                     font-family: Theme.font;
@@ -6501,7 +6503,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Contacts";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6552,7 +6554,7 @@ export component AppWindow inherits Window {
 
                         Rectangle { height: 1px; background: Theme.line; }
                         Text {
-                            transform-rotation: -Theme.mirror;
+                            transform-scale-x: -Theme.mirror * 100%;
                             text: "Add contact";
                             color: Theme.ink;
                             font-family: Theme.font;
@@ -6587,7 +6589,7 @@ export component AppWindow inherits Window {
                             height: 32px;
                             cross-axis-alignment: center;
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Share my phone number";
                                 color: Theme.body;
                                 font-family: Theme.font;
@@ -6610,7 +6612,7 @@ export component AppWindow inherits Window {
 
                         Rectangle { height: 1px; background: Theme.line; }
                         Text {
-                            transform-rotation: -Theme.mirror;
+                            transform-scale-x: -Theme.mirror * 100%;
                             text: "Import by phone number";
                             color: Theme.ink;
                             font-family: Theme.font;
@@ -6647,7 +6649,7 @@ export component AppWindow inherits Window {
                             height: 32px;
                             cross-axis-alignment: center;
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Blocked users";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -6703,7 +6705,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: root.view-name;
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6724,7 +6726,7 @@ export component AppWindow inherits Window {
                     clip: true;
                     background: Theme.hover;
                     Image {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         width: 100%;
                         height: 100%;
                         source: root.view-photo-image;
@@ -6815,7 +6817,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: "Organize chat";
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6831,7 +6833,7 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.chat-title;
                     color: Theme.muted;
                     font-family: Theme.font;
@@ -6839,7 +6841,7 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: "Custom categories";
                     color: Theme.ink;
                     font-family: Theme.font;
@@ -6858,7 +6860,7 @@ export component AppWindow inherits Window {
                     spacing: 6px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: category.name;
                         color: Theme.body;
                         font-family: Theme.font;
@@ -6901,7 +6903,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { vertical-stretch: 1; }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: "Categories appear as extra tabs above the chat list.";
                     color: Theme.faint;
                     font-family: Theme.font;
@@ -6925,7 +6927,7 @@ export component AppWindow inherits Window {
                     height: 36px;
                     cross-axis-alignment: center;
                     Text {
-                        transform-rotation: -Theme.mirror;
+                        transform-scale-x: -Theme.mirror * 100%;
                         text: root.group-title;
                         color: Theme.ink;
                         font-family: Theme.font;
@@ -6979,7 +6981,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Edit group";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -7018,7 +7020,7 @@ export component AppWindow inherits Window {
                                 clicked => { root.group-save-username(); }
                             }
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Slow mode";
                                 color: Theme.muted;
                                 font-family: Theme.font;
@@ -7036,7 +7038,7 @@ export component AppWindow inherits Window {
                         }
 
                         Text {
-                            transform-rotation: -Theme.mirror;
+                            transform-scale-x: -Theme.mirror * 100%;
                             text: "Invite link";
                             color: Theme.ink;
                             font-family: Theme.font;
@@ -7058,7 +7060,7 @@ export component AppWindow inherits Window {
                         if root.group-welcomes.length > 0 : VerticalLayout {
                             spacing: 6px;
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Welcome messages";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -7082,7 +7084,7 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 spacing: 1px;
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: invite.name != "" ? invite.name : invite.link;
                                     color: Theme.body;
                                     font-family: Theme.font;
@@ -7090,7 +7092,7 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: invite.meta;
                                     color: Theme.faint;
                                     font-family: Theme.font;
@@ -7108,7 +7110,7 @@ export component AppWindow inherits Window {
                         }
 
                         Text {
-                            transform-rotation: -Theme.mirror;
+                            transform-scale-x: -Theme.mirror * 100%;
                             text: "Members";
                             color: Theme.ink;
                             font-family: Theme.font;
@@ -7137,7 +7139,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: member.name;
                                         color: Theme.ink;
                                         font-family: Theme.font;
@@ -7145,7 +7147,7 @@ export component AppWindow inherits Window {
                                         overflow: elide;
                                     }
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: member.subtitle;
                                         color: Theme.faint;
                                         font-family: Theme.font;
@@ -7154,7 +7156,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Text {
-                                    transform-rotation: -Theme.mirror;
+                                    transform-scale-x: -Theme.mirror * 100%;
                                     text: member.status;
                                     color: Theme.muted;
                                     font-family: Theme.font;
@@ -7202,7 +7204,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Join requests";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -7217,7 +7219,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: request.name;
                                         color: Theme.body;
                                         font-family: Theme.font;
@@ -7225,7 +7227,7 @@ export component AppWindow inherits Window {
                                         overflow: elide;
                                     }
                                     Text {
-                                        transform-rotation: -Theme.mirror;
+                                        transform-scale-x: -Theme.mirror * 100%;
                                         text: request.meta;
                                         color: Theme.faint;
                                         font-family: Theme.font;
@@ -7254,7 +7256,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
 
                             Text {
-                                transform-rotation: -Theme.mirror;
+                                transform-scale-x: -Theme.mirror * 100%;
                                 text: "Add members";
                                 color: Theme.ink;
                                 font-family: Theme.font;
@@ -7302,7 +7304,7 @@ export component AppWindow inherits Window {
                 height: 40px;
                 cross-axis-alignment: center;
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.viewer-title;
                     color: #FFFFFF;
                     font-family: Theme.font;
@@ -7346,7 +7348,7 @@ export component AppWindow inherits Window {
                     changed value => { root.seek-video(self.value); }
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.viewer-time-text;
                     color: #A8B6CC;
                     font-family: Theme.font;
@@ -7389,7 +7391,7 @@ export component AppWindow inherits Window {
                     clicked => { root.media-prev(); }
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.viewer-note;
                     color: #A8B6CC;
                     font-family: Theme.font;
@@ -7424,7 +7426,7 @@ export component AppWindow inherits Window {
                 spacing: 14px;
                 alignment: center;
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: "Streamer mode";
                     color: #FFFFFF;
                     font-family: Theme.font;
@@ -7433,7 +7435,7 @@ export component AppWindow inherits Window {
                     horizontal-alignment: center;
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: "All content is hidden while you share your screen. Press Ctrl+Shift+S or the button below to exit.";
                     color: #A8B6CC;
                     font-family: Theme.font;
@@ -7468,7 +7470,7 @@ export component AppWindow inherits Window {
                 height: 40px;
                 cross-axis-alignment: center;
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.story-title;
                     color: #FFFFFF;
                     font-family: Theme.font;
@@ -7478,7 +7480,7 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
                 Text {
-                    transform-rotation: -Theme.mirror;
+                    transform-scale-x: -Theme.mirror * 100%;
                     text: root.story-loading ? "Loadingâ€¦" : root.story-index-text;
                     color: #A8B6CC;
                     font-family: Theme.font;
