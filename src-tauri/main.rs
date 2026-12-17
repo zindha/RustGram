@@ -518,7 +518,11 @@ fn reset_chat_options(ui: &AppWindow) {
     ui.set_send_effect_label("".into());
     ui.set_effects_open(false);
     ui.set_auto_translate_on(false);
-    ui.set_translation_language(ui.get_locale_name());
+    ui.set_translation_language(if ui.get_locale_name() == "ar" {
+        "en".into()
+    } else {
+        ui.get_locale_name()
+    });
 }
 
 fn clear_conversation(ui: &AppWindow, active: &mut ActiveChat) {
@@ -1476,6 +1480,8 @@ fn apply_appearance(ui: &AppWindow, settings: &local_data::appearance::Appearanc
     ui.set_wallpaper_name(settings.global_wallpaper.clone().into());
     ui.set_icon_pack_name(settings.icon_pack.clone().into());
     ui.set_locale_name(settings.locale.clone().into());
+    // Arabic mirrors the layout (see AppWindow.rtl); the locale is the source of truth.
+    theme.set_rtl(settings.locale == "ar");
     {
         let hidden = &settings.hidden_tabs;
         let has = |name: &str| hidden.iter().any(|tab| tab == name);

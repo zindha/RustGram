@@ -22,7 +22,7 @@ Explicitly deferred — not implemented, each needs a live account and/or a spec
 - Secret chats (full DH key-exchange state machine plus layer-specific encrypted-message serialization).
 - Group video calls / voice chats (vaegram lacks join/encryption-params/signaling methods; the params relay cannot be verified without a live account).
 - Round-video recording (no camera capture path exists).
-- Full Arabic RTL UI (blocked on the Slint bidirectional-text limitation, `slint-ui/slint#7841`; locale storage and Arabic text translation already work).
+- Full Arabic RTL *editing* and Arabic UI-chrome translation (the locale now mirrors the layout right-to-left via `Theme.rtl`, and Arabic text shapes correctly; the message editor's caret/selection stays LTR pending the Slint bidirectional-text limitation, `slint-ui/slint#7841`, and strings are still English).
 - Local-Premium cosmetic spoofing: will not be implemented (violates Telegram's API rules).
 
 Blocked on environment — needs disposable Telegram accounts (`TEST-A`/`TEST-B`) and an isolated Windows profile, per the [live acceptance runbook](docs/superpowers/specs/2026-12-06-plus-phase-0-live-runbook.md): authentication/session lifecycle, two-account delivery, calls, purchases, account switching, and the GUI launch / install / upgrade / uninstall checks. No primary personal account must be used for these.
