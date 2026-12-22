@@ -56,6 +56,7 @@ Implemented in the native shell:
 - Conversation-scoped async results and composer recovery across chat switches. Failed sends retain text, reply/edit context, and staged attachment; text/reply drafts also persist per chat in the encrypted store and restore on reopen.
 - Experimental secret chats (testing only): select the lock beside the call buttons in a private conversation to start a text chat. The sidebar lock opens requests and active secret chats. The encrypted local database keeps keys, pending requests, peer identifiers, sequence counters and the newest 128 non-timed text messages per chat (sent and received combined). Up to 256 messages are visible in memory during a session. Drafts stay in memory and clear when the panel closes. Signing out or ending a chat removes its saved state and history. If a send is interrupted and delivery is uncertain, end the chat and start a new one to avoid reusing a sequence number. Interoperability with official Telegram clients is unverified.
 - New secret chats automatically request key rotation after more than 100 messages (sent and received, including service messages) or more than seven days, once the key has been used to send a message. Rotation progress survives restart in encrypted storage. Older chats missing the original exchange parameters remain readable. Start a new secret chat from the private conversation to send again. Authenticated incoming deletion and clear-history requests remove messages from memory and encrypted storage without ending the chat.
+- The self-destruct timer applies to future secret texts. Either participant can change it. RustGram saves the setting but keeps timed text in memory only, so restarting loses even unread timed messages. On Windows, incoming countdowns start when the unlocked chat is open in the foreground. Outgoing countdowns use Telegram read receipts. Each client controls its own copy; a missing receipt can delay expiry. Timed texts never count toward the 128 saved messages.
 - ntgcalls dynamic loading for the call backend.
 
 Also implemented in the native shell:
@@ -94,7 +95,7 @@ Still outstanding:
 
 Deferred (not implemented; each needs a live account and/or a design decision first):
 
-- Secret chat timed messages, media, outgoing message deletion and recovery of missing encrypted messages.
+- Secret chat media, outgoing message deletion and recovery of missing encrypted messages.
 - Group video calls/voice chats (ntgcalls exposes `create_call`/`connect` group primitives and raw `phone.joinGroupCall` exists, but vaegram has no hand-written join/encryption-params/signaling methods, and the params relay cannot be verified without a live account).
 - Round-video recording (no camera capture path exists; voice notes are supported).
 - Full Arabic RTL *editing* (the layout now mirrors for Arabic, but the text-input caret/selection stays LTR in the message editor until Slint fixes bidirectional editing, `slint-ui/slint#7841`; UI-chrome translation to Arabic is also not done, so strings stay English).

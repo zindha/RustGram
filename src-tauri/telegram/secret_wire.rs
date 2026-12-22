@@ -15,6 +15,20 @@ const ACCEPT: u32 = 0x6fe1735b;
 const COMMIT: u32 = 0xec2e0b9b;
 const ABORT: u32 = 0xdd05ec6b;
 const NOOP: u32 = 0xa82fdd63;
+const SET_TTL: u32 = 0xa1733aec;
+pub(super) const MAX_TTL: i32 = 365 * 86400;
+
+pub(super) fn encode_timer(id: i64, ack: i32, seq: i32, ttl: i32) -> Result<Vec<u8>, String> {
+    if !(0..=MAX_TTL).contains(&ttl) {
+        return Err("Invalid secret message timer".into());
+    }
+    let mut out = header(ack, seq)?;
+    out.extend(SERVICE.to_le_bytes());
+    out.extend(id.to_le_bytes());
+    out.extend(SET_TTL.to_le_bytes());
+    out.extend(ttl.to_le_bytes());
+    Ok(out)
+}
 
 #[derive(PartialEq, Eq)]
 pub(super) enum KeyAction {
@@ -142,6 +156,19 @@ fn header(ack: i32, seq: i32) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn encode(id: i64, ack: i32, seq: i32, text: Option<&str>) -> Result<Vec<u8>, String> {
+    encode_with_ttl(id, ack, seq, text, 0)
+}
+
+pub(super) fn encode_with_ttl(
+    id: i64,
+    ack: i32,
+    seq: i32,
+    text: Option<&str>,
+    ttl: i32,
+) -> Result<Vec<u8>, String> {
+    if !(0..=MAX_TTL).contains(&ttl) {
+        return Err("Invalid secret message timer".into());
+    }
     let mut out = header(ack, seq)?;
     if let Some(text) = text {
         if text.is_empty() || text.chars().count() > 4096 {
@@ -150,7 +177,7 @@ pub(super) fn encode(id: i64, ack: i32, seq: i32, text: Option<&str>) -> Result<
         out.extend(TEXT.to_le_bytes());
         out.extend(0i32.to_le_bytes()); // flags
         out.extend(id.to_le_bytes());
-        out.extend(0i32.to_le_bytes()); // TTL
+        out.extend(ttl.to_le_bytes());
         put_bytes(&mut out, text.as_bytes());
     } else {
         out.extend(SERVICE.to_le_bytes());
@@ -188,18 +215,25 @@ pub(super) fn decode(
         TEXT => {
             let ttl = int(&mut input)?;
             let value = bytes(&mut input)?;
-            // Never retain timed messages without a deletion timer.
-            if ttl == 0 {
-                History::Append(SecretMessage {
-                    random_id: id,
-                    outgoing: false,
-                    text: String::from_utf8(value).map_err(|_| "Invalid secret text")?,
-                })
-            } else {
-                History::Unchanged
+            if !(0..=MAX_TTL).contains(&ttl) {
+                return Err("Invalid secret message timer".into());
             }
+            History::Append(SecretMessage::new(
+                id,
+                false,
+                String::from_utf8(value).map_err(|_| "Invalid secret text")?,
+                ttl,
+                0,
+            ))
         }
         SERVICE => match u32::from_le_bytes(take(&mut input)?) {
+            SET_TTL => {
+                let ttl = int(&mut input)?;
+                if !input.is_empty() || !(0..=MAX_TTL).contains(&ttl) {
+                    return Err("Invalid secret message timer".into());
+                }
+                History::Timer(ttl)
+            }
             tag @ (REQUEST | ACCEPT | COMMIT | ABORT | NOOP) => {
                 return Ok((ack, History::Unchanged, Some(key_action(tag, input)?)))
             }
@@ -229,6 +263,23 @@ pub(super) fn decode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timed_text_is_delivered_to_the_memory_history() {
+        let mut data = encode(42, 0, 1, Some("temporary")).unwrap();
+        data[48..52].copy_from_slice(&10i32.to_le_bytes());
+        assert!(matches!(decode(&data,1,0,0).unwrap().1,History::Append(m) if m.ttl==10));
+        let text = encode_with_ttl(45, 0, 1, Some("message"), 60).unwrap();
+        assert!(matches!(decode(&text,1,0,0).unwrap().1,History::Append(m) if m.ttl==60));
+        let mut timer = encode_timer(43, 0, 1, 30).unwrap();
+        assert!(matches!(
+            decode(&timer, 1, 0, 0).unwrap().1,
+            History::Timer(30)
+        ));
+        timer.extend([0; 4]);
+        assert!(decode(&timer, 1, 0, 0).is_err());
+        data[48..52].copy_from_slice(&(-1i32).to_le_bytes());
+        assert!(decode(&data, 1, 0, 0).is_err());
+    }
     #[test]
     fn malformed_key_actions_are_rejected() {
         for tag in [

@@ -15,8 +15,9 @@ use zeroize::Zeroizing;
 
 mod rotation;
 mod store;
+mod timers;
 use rotation::Rotation;
-pub(crate) use store::{history_migration, migration, rotation_migration};
+pub(crate) use store::{history_migration, migration, rotation_migration, timer_migration};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncryptedChatState {
@@ -33,6 +34,7 @@ pub struct SecretChat {
     pub state: EncryptedChatState,
     pub originator: bool,
     pub read_only: bool,
+    pub ttl: i32,
 }
 
 #[derive(Clone)]
@@ -40,13 +42,23 @@ pub struct SecretMessage {
     pub random_id: i64,
     pub outgoing: bool,
     pub text: String,
+    pub ttl: i32,
+    date: i32,
+    deadline: Option<std::time::Instant>,
 }
 
 pub(super) enum History {
+    Timer(i32),
     Unchanged,
     Append(SecretMessage),
     Delete(std::collections::HashSet<i64>),
     Clear,
+}
+
+enum Outgoing<'a> {
+    Service,
+    Timer(i32),
+    Text(&'a str),
 }
 
 enum Exchange {
@@ -66,6 +78,7 @@ struct Session {
     // An interrupted RPC may already have reached Telegram. Never reuse its sequence.
     uncertain: bool,
     messages: VecDeque<SecretMessage>,
+    pending_read: i32,
 }
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
@@ -113,6 +126,7 @@ impl Session {
             state: EncryptedChatState::Pending,
             originator,
             read_only: false,
+            ttl: 0,
         };
         Self {
             info,
@@ -124,6 +138,7 @@ impl Session {
             ack: i32::from(originator),
             uncertain: false,
             messages: VecDeque::new(),
+            pending_read: 0,
         }
     }
     fn peer(&self) -> base::InputEncryptedChat {
@@ -228,26 +243,25 @@ impl Session {
         }
         self.received = self.received.checked_add(2).ok_or("Sequence exhausted")?;
         self.ack = ack;
+        if let History::Timer(ttl) = &change {
+            self.info.ttl = *ttl;
+        }
         Ok(change)
     }
 
     fn apply_history(&mut self, change: History) {
         match change {
-            History::Unchanged => (),
-            History::Append(m) => self.record(m.random_id, m.outgoing, m.text),
+            History::Unchanged | History::Timer(_) => (),
+            History::Append(m) => self.record(m),
             History::Delete(ids) => self.messages.retain(|m| !ids.contains(&m.random_id)),
             History::Clear => self.messages.clear(),
         }
     }
-    fn record(&mut self, random_id: i64, outgoing: bool, text: String) {
+    fn record(&mut self, message: SecretMessage) {
         if self.messages.len() == 256 {
             self.messages.pop_front();
         }
-        self.messages.push_back(SecretMessage {
-            random_id,
-            outgoing,
-            text,
-        });
+        self.messages.push_back(message);
     }
 }
 
@@ -286,6 +300,7 @@ impl SecretChatManager {
             .get_mut(&staged.info.chat_id)
             .ok_or("Chat closed")?;
         staged.messages = std::mem::take(&mut live.messages);
+        staged.pending_read = live.pending_read;
         staged.apply_history(change);
         *live = staged;
         Ok(())
@@ -306,10 +321,7 @@ impl SecretChatManager {
         self.sessions().get(&id).map(|s| s.info.clone())
     }
     pub fn messages(&self, id: i64) -> Vec<SecretMessage> {
-        self.sessions()
-            .get(&id)
-            .map(|s| s.messages.iter().cloned().collect())
-            .unwrap_or_default()
+        self.visible_messages(id, false)
     }
 
     async fn keys(&self) -> Result<(DhParams, BigUint, Vec<u8>), String> {
@@ -407,14 +419,14 @@ impl SecretChatManager {
             .get_mut(&id)
             .ok_or("Unknown request")?
             .activate(key, &chat, &params)?;
-        self.send(id, None).await?;
+        self.send(id, Outgoing::Service).await?;
         self.get_chat(id).ok_or_else(|| "Chat closed".into())
     }
 
     pub async fn send_message(&self, id: i64, text: &str) -> Result<i64, String> {
         let _guard = self.operations.lock().await;
         self.maintain(id).await?;
-        let result = self.send(id, Some(text)).await?;
+        let result = self.send(id, Outgoing::Text(text)).await?;
         self.try_maintain(id).await;
         Ok(result)
     }
@@ -434,7 +446,7 @@ impl SecretChatManager {
             rotation.queued().is_some()
         };
         if pending {
-            self.send(id, None).await?;
+            self.send(id, Outgoing::Service).await?;
         }
         Ok(())
     }
@@ -461,19 +473,37 @@ impl SecretChatManager {
             self.try_maintain(id).await;
         }
     }
-    async fn send(&self, id: i64, text: Option<&str>) -> Result<i64, String> {
+    pub async fn set_timer(&self, id: i64, seconds: i32) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        self.maintain(id).await?;
+        self.send(id, Outgoing::Timer(seconds)).await?;
+        self.try_maintain(id).await;
+        Ok(())
+    }
+
+    async fn send(&self, id: i64, outgoing: Outgoing<'_>) -> Result<i64, String> {
         let random_id = i64::from_le_bytes(random()?);
         let (peer, data, next, mut staged) = {
             let sessions = self.sessions();
             let s = sessions.get(&id).ok_or("Unknown secret chat")?;
             let rotation = s.outbound()?;
             let payload = if let Some(action) = rotation.queued() {
-                if text.is_some() {
+                if !matches!(outgoing, Outgoing::Service) {
                     return Err("Key exchange response pending".into());
                 }
                 wire::encode_key(random_id, s.received, s.sent, &action)?
             } else {
-                wire::encode(random_id, s.received, s.sent, text)?
+                match outgoing {
+                    Outgoing::Service => wire::encode(random_id, s.received, s.sent, None)?,
+                    Outgoing::Timer(ttl) => wire::encode_timer(random_id, s.received, s.sent, ttl)?,
+                    Outgoing::Text(text) => wire::encode_with_ttl(
+                        random_id,
+                        s.received,
+                        s.sent,
+                        Some(text),
+                        s.info.ttl,
+                    )?,
+                }
             };
             (
                 s.peer(),
@@ -491,7 +521,7 @@ impl SecretChatManager {
             }
             return Err(error);
         }
-        if text.is_some() {
+        let response = if matches!(outgoing, Outgoing::Text(_)) {
             self.client
                 .invoke(&rpc::SendEncrypted {
                     silent: false,
@@ -500,7 +530,7 @@ impl SecretChatManager {
                     data,
                 })
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
         } else {
             self.client
                 .invoke(&rpc::SendEncryptedService {
@@ -509,8 +539,8 @@ impl SecretChatManager {
                     data,
                 })
                 .await
-                .map_err(|e| e.to_string())?;
-        }
+                .map_err(|e| e.to_string())?
+        };
         staged.sent = next;
         staged.uncertain = false;
         staged
@@ -518,12 +548,26 @@ impl SecretChatManager {
             .as_mut()
             .ok_or("Missing rotation state")?
             .confirmed(&mut staged.exchange)?;
-        let message = text.map(|text| SecretMessage {
-            random_id,
-            outgoing: true,
-            text: text.to_owned(),
-        });
-        let change = message.map_or(History::Unchanged, History::Append);
+        let change = match outgoing {
+            Outgoing::Text(text) => {
+                let date = match response {
+                    base::messages::SentEncryptedMessage::SentEncryptedMessage(m) => m.date,
+                    base::messages::SentEncryptedMessage::SentEncryptedFile(m) => m.date,
+                };
+                History::Append(SecretMessage::new(
+                    random_id,
+                    true,
+                    text.to_owned(),
+                    staged.info.ttl,
+                    date,
+                ))
+            }
+            Outgoing::Timer(ttl) => {
+                staged.info.ttl = ttl;
+                History::Timer(ttl)
+            }
+            Outgoing::Service => History::Unchanged,
+        };
         self.publish(staged, change).await?;
         Ok(random_id)
     }
@@ -580,24 +624,39 @@ impl SecretChatManager {
                         };
                         s.activate(key, c, &group)?;
                     }
-                    self.send(id, None).await?;
+                    self.send(id, Outgoing::Service).await?;
                 }
                 base::EncryptedChat::EncryptedChatDiscarded(c) => {
                     self.remove(c.id.into()).await?;
                 }
                 _ => {}
             },
+            base::Update::UpdateEncryptedMessagesRead(u) => {
+                if let Some(s) = self.sessions().get_mut(&i64::from(u.chat_id)) {
+                    s.peer_read(
+                        u.max_date,
+                        u.date,
+                        rotation::now(),
+                        std::time::Instant::now(),
+                    );
+                }
+            }
             base::Update::UpdateNewEncryptedMessage(u) => {
-                let (id, data) = match &u.message {
-                    base::EncryptedMessage::EncryptedMessage(m) => (m.chat_id, &m.bytes),
-                    base::EncryptedMessage::EncryptedMessageService(m) => (m.chat_id, &m.bytes),
+                let (id, data, date) = match &u.message {
+                    base::EncryptedMessage::EncryptedMessage(m) => (m.chat_id, &m.bytes, m.date),
+                    base::EncryptedMessage::EncryptedMessageService(m) => {
+                        (m.chat_id, &m.bytes, m.date)
+                    }
                 };
                 let id = i64::from(id);
                 let Some(staged) = self.sessions().get(&id).map(store::Record::from) else {
                     return Ok(());
                 };
                 let mut incoming = staged.restore()?;
-                let change = incoming.receive(data)?;
+                let mut change = incoming.receive(data)?;
+                if let History::Append(m) = &mut change {
+                    m.date = date;
+                }
                 self.publish(incoming, change).await?;
                 self.try_maintain(id).await;
             }
@@ -671,7 +730,7 @@ mod tests {
         receiver.apply_history(change);
         assert_eq!(receiver.messages[0].text, "hello");
         assert!(receiver.receive(&data).is_err());
-        receiver.record(43, true, "keep".into());
+        receiver.record(SecretMessage::new(43, true, "keep".into(), 0, 0));
         for (seq, words) in [
             (3, vec![0x65614304_u32, 0x1cb5c415, 2, 42, 0, 42, 0]),
             (5, vec![0x6719e45c]),

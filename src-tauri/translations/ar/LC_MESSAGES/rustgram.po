@@ -1422,6 +1422,42 @@ msgstr "المحادثات السرية"
 msgid "Start secret chat"
 msgstr "بدء محادثة سرية"
 
+msgid "Timer starts when read"
+msgstr "يبدأ المؤقت عند القراءة"
+
+msgid "Expires in {} s"
+msgstr "تختفي خلال {} ث"
+
+msgid "Self-destruct: off"
+msgstr "الحذف التلقائي: متوقف"
+
+msgid "Self-destruct: {} s"
+msgstr "الحذف التلقائي: {} ث"
+
+msgid "5 seconds"
+msgstr "5 ثوانٍ"
+
+msgid "10 seconds"
+msgstr "10 ثوانٍ"
+
+msgid "30 seconds"
+msgstr "30 ثانية"
+
+msgid "1 minute"
+msgstr "دقيقة واحدة"
+
+msgid "1 hour"
+msgstr "ساعة واحدة"
+
+msgid "1 day"
+msgstr "يوم واحد"
+
+msgid "1 week"
+msgstr "أسبوع واحد"
+
+msgid "Timed texts disappear after reading. Restarting clears them, even if unread."
+msgstr "تختفي الرسائل المؤقتة بعد قراءتها. تُحذف عند إعادة التشغيل حتى إذا لم تُقرأ."
+
 msgid "This older chat is read-only. Start a new secret chat from the private conversation to send messages with key rotation."
 msgstr "هذه المحادثة القديمة للقراءة فقط. ابدأ محادثة سرية جديدة من المحادثة الخاصة لإرسال الرسائل مع التدوير التلقائي للمفاتيح."
 

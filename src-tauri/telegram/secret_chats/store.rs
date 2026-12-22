@@ -28,11 +28,7 @@ mod tests {
         for (store, chat) in [(&first, 7), (&first, 8), (&second, 7)] {
             let s = Session::new(chat, 3, 0, Exchange::Ready(Zeroizing::new(vec![5; 256])));
             for id in [-5, 2, 3] {
-                let m = super::super::SecretMessage {
-                    random_id: id,
-                    outgoing: id == 2,
-                    text: id.to_string(),
-                };
+                let m = super::super::SecretMessage::new(id, id == 2, id.to_string(), 0, 0);
                 store
                     .commit(Record::from(&s), &History::Append(m))
                     .await
@@ -95,18 +91,32 @@ mod tests {
         session.sent = 7;
         session.received = 4;
         session.ack = 5;
+        session.info.ttl = 30;
         first.save(Record::from(&session)).await.unwrap();
         for id in 1..=130 {
-            let message = super::super::SecretMessage {
-                random_id: id,
-                outgoing: id % 2 == 0,
-                text: format!("local text {id}"),
-            };
+            let message =
+                super::super::SecretMessage::new(id, id % 2 == 0, format!("local text {id}"), 0, 0);
             first
                 .commit(Record::from(&session), &History::Append(message))
                 .await
                 .unwrap();
         }
+        for outgoing in [true, false] {
+            let m = super::super::SecretMessage::new(500, outgoing, "temporary".into(), 30, 123);
+            first
+                .commit(Record::from(&session), &History::Append(m))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM secret_chat_messages WHERE random_id=500"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM secret_chat_messages")
                 .fetch_one(&pool)
@@ -120,6 +130,7 @@ mod tests {
         let pool = open_keyed_pool(&path, &key, false).await.unwrap();
         let (old, chats) = Store::open(&pool, "1").await.unwrap();
         let saved = &chats[&12];
+        assert_eq!(saved.info.ttl, 30);
         assert!(saved.info.read_only);
         assert!(saved.outbound().is_err());
         assert_eq!(saved.messages.len(), 128);
@@ -214,6 +225,11 @@ pub(crate) fn history_migration() -> Migration {
     }
 }
 
+pub(crate) fn timer_migration() -> Migration {
+    Migration{version:27,description:"secret_chat_timer",kind:MigrationKind::Up,
+    sql:"ALTER TABLE secret_chat_sessions ADD COLUMN ttl INTEGER NOT NULL DEFAULT 0 CHECK(ttl BETWEEN 0 AND 31536000);"}
+}
+
 pub(crate) fn rotation_migration() -> Migration {
     Migration {
         version: 26,
@@ -245,6 +261,7 @@ pub(super) struct Record {
     pub ack: i32,
     pub uncertain: bool,
     rotation: Option<Vec<u8>>,
+    ttl: i32,
 }
 
 impl Drop for Record {
@@ -277,6 +294,7 @@ impl From<&Session> for Record {
             received: s.received,
             ack: s.ack,
             uncertain: s.uncertain,
+            ttl: s.info.ttl,
             rotation: s.rotation.as_ref().map(|rotation| {
                 let mut buf = Vec::with_capacity(8192);
                 serde_json::to_writer(&mut buf, rotation)
@@ -347,6 +365,7 @@ impl Record {
             return Err(INVALID.into());
         }
         s.info.originator = self.originator;
+        s.info.ttl = self.ttl;
         s.sent = self.sent;
         s.received = self.received;
         s.ack = self.ack;
@@ -398,7 +417,7 @@ impl Store {
             if chat.info.state != EncryptedChatState::Ready {
                 return Err(INVALID.into());
             }
-            chat.record(random_id, outgoing, text);
+            chat.record(super::SecretMessage::new(random_id, outgoing, text, 0, 0));
         }
         tx.commit().await.map_err(|_| STORAGE)?;
         Ok((
@@ -420,16 +439,16 @@ impl Store {
         let mut tx = self.pool.begin().await.map_err(|_| STORAGE)?;
         // A replaced or logged-out manager must never recreate deleted state.
         let result=sqlx::query("INSERT INTO secret_chat_sessions
-            (account_key,chat_id,user_id,access_hash,originator,phase,material,generator,modulus,sent,received,ack,uncertain,rotation)
-            SELECT account_key,?,?,?,?,?,?,?,?,?,?,?,?,? FROM secret_chat_owners WHERE account_key=? AND epoch=?
+            (account_key,chat_id,user_id,access_hash,originator,phase,material,generator,modulus,sent,received,ack,uncertain,rotation,ttl)
+            SELECT account_key,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM secret_chat_owners WHERE account_key=? AND epoch=?
             ON CONFLICT(account_key,chat_id) DO UPDATE SET access_hash=excluded.access_hash,
             phase=excluded.phase, material=excluded.material,generator=excluded.generator,modulus=excluded.modulus,
-            sent=excluded.sent,received=excluded.received,ack=excluded.ack,uncertain=excluded.uncertain,rotation=excluded.rotation
+            sent=excluded.sent,received=excluded.received,ack=excluded.ack,uncertain=excluded.uncertain,rotation=excluded.rotation,ttl=excluded.ttl
             WHERE user_id=excluded.user_id AND originator=excluded.originator AND sent<=excluded.sent
             AND received<=excluded.received AND ack<=excluded.ack AND (phase=excluded.phase OR excluded.phase='ready')")
             .bind(r.chat_id).bind(r.user_id).bind(r.access_hash).bind(r.originator).bind(&r.phase)
             .bind(&r.material).bind(r.generator).bind(&r.modulus).bind(r.sent).bind(r.received).bind(r.ack)
-            .bind(r.uncertain).bind(&r.rotation).bind(&self.account).bind(self.epoch).execute(&mut *tx).await.map_err(|_|STORAGE)?;
+            .bind(r.uncertain).bind(&r.rotation).bind(r.ttl).bind(&self.account).bind(self.epoch).execute(&mut *tx).await.map_err(|_|STORAGE)?;
         if result.rows_affected() != 1 {
             return Err(STORAGE.into());
         }
@@ -437,7 +456,8 @@ impl Store {
             return Err(INVALID.into());
         }
         match change {
-            History::Unchanged => (),
+            History::Unchanged | History::Timer(_) => (),
+            History::Append(m) if m.ttl != 0 => (),
             History::Append(m) => {
                 if r.uncertain && m.outgoing {
                     return Err(INVALID.into());

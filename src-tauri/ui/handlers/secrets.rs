@@ -11,6 +11,31 @@ use rustgram::telegram::{
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::sync::{Arc, Mutex};
 
+const TIMER_SECONDS: [i32; 8] = [0, 5, 10, 30, 60, 3600, 86400, 604800];
+
+fn focused(ui: &AppWindow) -> bool {
+    if !ui.window().is_visible()
+        || ui.window().is_minimized()
+        || ui.get_streamer_mode()
+        || ui.get_app_locked()
+        || !ui.get_secret_open()
+    {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetForegroundWindow takes no arguments. Compare the opaque handle only.
+        let foreground =
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        !foreground.is_null()
+            && rustgram::local_data::platform::own_window_hwnd() == Some(foreground as usize)
+    }
+    #[cfg(not(windows))]
+    {
+        ui.get_secret_input_focused()
+    }
+}
+
 fn title(ui: &AppWindow, user: i64) -> String {
     let id = user.to_string();
     ui.get_chats()
@@ -55,10 +80,23 @@ fn refresh(ui: &AppWindow, state: &TelegramState, scope: &Scope, chats: &[Secret
     ui.set_secret_title(title(ui, chat.user_id).into());
     if chat.state == EncryptedChatState::Ready {
         ui.set_secret_page(if chat.read_only { "read-only" } else { "ready" }.into());
+        ui.set_secret_ttl(chat.ttl);
+        if !ui.get_secret_busy() {
+            ui.set_secret_timer_index(
+                TIMER_SECONDS
+                    .iter()
+                    .position(|&n| n == chat.ttl)
+                    .map_or(-1, |i| i as i32),
+            );
+        }
         let lines: Vec<_> = state
-            .secret_messages(&scope.account, scope.id)
+            .secret_chat(&scope.account)
+            .map(|manager| manager.visible_messages(scope.id, focused(ui)))
+            .unwrap_or_default()
             .into_iter()
             .map(|m| SecretLine {
+                remaining: m.remaining().map_or(-1, |seconds| seconds as i32),
+                timed: m.ttl > 0,
                 body: m.text.into(),
                 outgoing: m.outgoing,
             })
@@ -105,7 +143,9 @@ pub(crate) fn register(ui: &AppWindow, ctx: &UiContext) {
         let view = current.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if account != view.account || ui.get_app_locked() || !ui.get_signed_in() {
             ui.invoke_secret_action("close".into(), 0);
-        } else if !ui.get_secret_busy() {
+        } else if !ui.get_secret_busy()
+            || matches!(ui.get_secret_page().as_str(), "ready" | "read-only")
+        {
             refresh(&ui, &state, &view, &chats);
         }
     });
@@ -191,6 +231,7 @@ pub(crate) fn register(ui: &AppWindow, ctx: &UiContext) {
             ("send", "ready") if !ui.get_secret_draft().trim().is_empty() => {
                 ui.get_secret_draft().to_string()
             }
+            ("timer", "ready") if TIMER_SECONDS.get(id as usize).is_some()=>String::new(),
             ("request", "start")
             | ("accept", "incoming")
             | ("discard", "incoming" | "waiting" | "ready" | "read-only") => String::new(),
@@ -206,6 +247,10 @@ pub(crate) fn register(ui: &AppWindow, ctx: &UiContext) {
         let action = action.to_string();
         runtime.spawn(async move {
             let result = match action.as_str() {
+                "timer"=>match state.secret_chat(&account){
+                    Some(manager)=>manager.set_timer(view.id,TIMER_SECONDS[id as usize]).await.map(|()|view.id),
+                    None=>Err("Secret chat unavailable".into()),
+                },
                 "request" => state
                     .request_secret_chat(&account, view.id, &host)
                     .await

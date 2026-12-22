@@ -391,9 +391,29 @@ async fn supervise(state: Arc<TelegramState>, context: Arc<Context>, bridge: Arc
             tokio::time::sleep(Duration::from_secs(60)).await;
         }
     };
+    let expiry = async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if let Some(manager) = state.secret_chat(&context.account_id) {
+                manager.expire_messages();
+            }
+        }
+    };
+    let receipts = async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if context.active.load(Ordering::Acquire) && client.is_connected() {
+                if let Some(manager) = state.secret_chat(&context.account_id) {
+                    manager.send_receipts().await;
+                }
+            }
+        }
+    };
     let run = async {
         tokio::select! {
             result=client.run()=>result,
+            ()=expiry=>unreachable!("expiry is scoped to the client loop"),
+            ()=receipts=>unreachable!("receipts are scoped to the client loop"),
             ()=maintenance=>unreachable!("maintenance is scoped to the client loop"),
         }
     };
@@ -510,6 +530,7 @@ fn register_handlers(client: &Client, context: &Arc<Context>) {
                     update.raw(),
                     vaegram::raw::base::Update::UpdateEncryption(_)
                         | vaegram::raw::base::Update::UpdateNewEncryptedMessage(_)
+                        | vaegram::raw::base::Update::UpdateEncryptedMessagesRead(_)
                 );
                 let acknowledgement = super::outbox::transport::acknowledge_update(update.raw());
                 async move {

@@ -1,4 +1,4 @@
-﻿import { ScrollView, Slider } from "std-widgets.slint";
+﻿import { ScrollView, Slider, ComboBox } from "std-widgets.slint";
 
 export global Theme {
     in-out property <color> ink: #14181F;
@@ -992,12 +992,15 @@ component SecretFocus inherits FocusScope {
     init => { self.focus(); }
 }
 export struct SecretRow { id: int, title: string, incoming: bool, ready: bool }
-export struct SecretLine { body: string, outgoing: bool }
+export struct SecretLine { body: string, outgoing: bool, timed: bool, remaining: int }
 
 export component AppWindow inherits Window {
     in-out property <bool> secret-open;
     in-out property <bool> secret-pending;
     in-out property <bool> secret-busy;
+    in-out property <int> secret-ttl;
+    in-out property <int> secret-timer-index;
+    out property <bool> secret-input-focused;
     in-out property <string> secret-title;
     in-out property <string> secret-error;
     in-out property <string> secret-draft;
@@ -1012,7 +1015,7 @@ export component AppWindow inherits Window {
     changed app-locked => { if (root.app-locked) { root.secret-action("close", 0); } }
     changed signed-in => { if (!root.signed-in) { root.secret-action("close", 0); } }
     Timer {
-        interval: root.secret-open ? 800ms : 3s;
+        interval: root.secret-open ? 350ms : 3s;
         running: root.signed-in && !root.app-locked;
         triggered => { root.secret-refresh(); }
     }
@@ -8462,6 +8465,10 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     padding: 12px;
                                     Text { transform-scale-x: Theme.mirror * 100%; text: line.body; wrap: word-wrap; color: Theme.ink; font-size: root.fs(14px); }
+                                    if line.timed : Text {
+                                        transform-scale-x: Theme.mirror * 100%; color: Theme.muted; font-size: root.fs(12px);
+                                        text: line.remaining < 0 ? @tr("Timer starts when read") : @tr("Expires in {} s", line.remaining);
+                                    }
                                 }
                             }
                             if !line.outgoing : Rectangle { width: 48px; }
@@ -8474,9 +8481,25 @@ export component AppWindow inherits Window {
                     text: @tr("This older chat is read-only. Start a new secret chat from the private conversation to send messages with key rotation.");
                 }
                 if root.secret-page == "ready" : HorizontalLayout {
+                    height: 36px; spacing: 8px; cross-axis-alignment: center;
+                    Text { transform-scale-x: Theme.mirror * 100%; color: Theme.ink; horizontal-stretch: 1;
+                        text: root.secret-ttl == 0 ? @tr("Self-destruct: off") : @tr("Self-destruct: {} s",root.secret-ttl); }
+                    ComboBox {
+                        transform-scale-x: Theme.mirror * 100%; width: 150px; enabled: !root.secret-busy;
+                        model: [@tr("Off"), @tr("5 seconds"), @tr("10 seconds"), @tr("30 seconds"), @tr("1 minute"), @tr("1 hour"), @tr("1 day"), @tr("1 week")];
+                        current-index <=> root.secret-timer-index;
+                        selected(value) => { root.secret-action("timer", self.current-index); }
+                    }
+                }
+                if root.secret-page == "ready" : Text {
+                    transform-scale-x: Theme.mirror * 100%; color: Theme.muted; wrap: word-wrap; font-size: root.fs(12px);
+                    text: @tr("Timed texts disappear after reading. Restarting clears them, even if unread.");
+                }
+                if root.secret-page == "ready" : HorizontalLayout {
                     spacing: 10px; height: 46px;
                     TextField {
                         text <=> root.secret-draft; placeholder: @tr("Secret message"); enabled: !root.secret-busy;
+                        changed has-focus => { root.secret-input-focused = self.has-focus; }
                         accepted(value) => { if (value != "") { root.secret-action("send", 0); } }
                     }
                     PrimaryButton { width: 86px; label: @tr("Send"); enabled: !root.secret-busy && root.secret-draft != ""; clicked => { root.secret-action("send", 0); } }

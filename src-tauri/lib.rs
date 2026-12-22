@@ -75,6 +75,7 @@ pub fn migrations() -> Vec<Migration> {
     migrations.push(telegram::secret_chats::migration());
     migrations.push(telegram::secret_chats::history_migration());
     migrations.push(telegram::secret_chats::rotation_migration());
+    migrations.push(telegram::secret_chats::timer_migration());
     migrations.sort_by_key(|migration| migration.version);
     migrations
 }
