@@ -38,6 +38,8 @@ pub struct CallSnapshot {
     pub account_id: String,
     pub call_id: Option<i64>,
     pub user_id: Option<i64>,
+    /// Group calls carry the owning chat's title for the call panel.
+    pub chat_title: Option<String>,
     pub video: bool,
     pub direction: String,
     pub phase: String,
@@ -53,6 +55,7 @@ impl CallSnapshot {
             account_id: account.into(),
             call_id: None,
             user_id: None,
+            chat_title: None,
             video: false,
             direction: String::new(),
             phase: "idle".into(),
@@ -257,7 +260,7 @@ fn i420_to_rgb(
 }
 
 impl CallRuntime {
-    fn feed_call_frame(
+    pub(crate) fn feed_call_frame(
         &self,
         local: bool,
         codec: ntgcalls::Codec,
@@ -568,6 +571,7 @@ fn protocol() -> base::PhoneCallProtocol {
 
 pub struct CallManager {
     runtimes: StdMutex<std::collections::HashMap<String, Arc<CallRuntime>>>,
+    group_runtimes: StdMutex<std::collections::HashMap<String, Arc<GroupCallRuntime>>>,
     listeners: StdMutex<HashSet<String>>,
 }
 
@@ -575,6 +579,7 @@ impl Default for CallManager {
     fn default() -> Self {
         Self {
             runtimes: StdMutex::new(std::collections::HashMap::new()),
+            group_runtimes: StdMutex::new(std::collections::HashMap::new()),
             listeners: StdMutex::new(HashSet::new()),
         }
     }
@@ -606,6 +611,10 @@ impl CallManager {
             .unwrap_or_else(|error| error.into_inner())
             .remove(account);
         self.runtimes
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(account);
+        self.group_runtimes
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(account);
@@ -779,6 +788,24 @@ impl CallManager {
     }
 
     async fn handle_update(&self, account: &str, update: &RawUpdate) {
+        // Group-call updates are meaningful even with no joined runtime yet:
+        // they arrive for voice chats the account is in but has not joined.
+        match update.raw() {
+            base::Update::UpdateGroupCall(_)
+            | base::Update::UpdateGroupCallParticipants(_)
+            | base::Update::UpdateGroupCallConnection(_) => {
+                if self.group_runtime(account).is_some() {
+                    self.apply_group_update(
+                        account,
+                        &self.group_runtime(account).expect("checked above"),
+                        update.raw(),
+                    )
+                    .await;
+                }
+                return;
+            }
+            _ => {}
+        }
         let Some(runtime) = self.runtime(account) else {
             return;
         };
@@ -894,6 +921,13 @@ pub struct BotCommandView {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BotDetailsView {
+    pub description: Option<String>,
+    pub commands: Vec<BotCommandView>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WelcomeMessageView {
     pub id: i32,
     pub text: String,
@@ -932,6 +966,10 @@ impl TelegramState {
         account: &str,
         user_id: i64,
     ) -> Result<Vec<BotCommandView>, String> {
+        Ok(self.bot_details(account, user_id).await?.commands)
+    }
+
+    pub async fn bot_details(&self, account: &str, user_id: i64) -> Result<BotDetailsView, String> {
         let client = self
             .authorized_client(account)
             .await
@@ -956,9 +994,12 @@ impl TelegramState {
         let base::users::UserFull::UserFull(full) = response;
         let base::UserFull::UserFull(full) = full.full_user;
         let Some(base::BotInfo::BotInfo(info)) = full.bot_info else {
-            return Ok(Vec::new());
+            return Ok(BotDetailsView {
+                description: None,
+                commands: Vec::new(),
+            });
         };
-        Ok(info
+        let commands = info
             .commands
             .unwrap_or_default()
             .into_iter()
@@ -969,7 +1010,12 @@ impl TelegramState {
                     description: command.description,
                 }
             })
-            .collect())
+            .collect();
+        let description = info.description.filter(|text| !text.trim().is_empty());
+        Ok(BotDetailsView {
+            description,
+            commands,
+        })
     }
 
     pub async fn press_bot_button(
@@ -1396,6 +1442,607 @@ impl TelegramState {
         .await
         .map(|_| ())
         .map_err(|error| format!("Could not start screen sharing: {error}"))
+    }
+}
+
+/// One joined group call (voice chat / video chat) per account. A group call
+/// is identified by Telegram's `InputGroupCall`; the runtime keeps the chat
+/// that owns it so the UI can show a title, and the self participant source
+/// so mute/leave address the right stream.
+pub struct GroupCallRuntime {
+    app: native_host::AppHandle,
+    client: Client,
+    ntg: Arc<StdMutex<ntgcalls::NTgCalls>>,
+    handle: tokio::runtime::Handle,
+    chat_id: i64,
+    call: StdMutex<Option<base::InputGroupCall>>,
+    self_source: StdMutex<Option<i32>>,
+    snapshot: StdMutex<CallSnapshot>,
+    connected_at: StdMutex<Option<i64>>,
+    /// Participant ids with active video, so we can stop streams they leave.
+    video_participants: StdMutex<HashSet<i64>>,
+    remote_frame: SharedCallFrame,
+    local_frame: SharedCallFrame,
+    remote_decoder: StdMutex<Option<CallVideoDecoder>>,
+    local_decoder: StdMutex<Option<CallVideoDecoder>>,
+    remote_decoder_failed: AtomicBool,
+    local_decoder_failed: AtomicBool,
+}
+
+impl GroupCallRuntime {
+    fn snapshot(&self) -> CallSnapshot {
+        self.snapshot
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    fn update(&self, apply: impl FnOnce(&mut CallSnapshot)) {
+        let snapshot = {
+            let mut snapshot = self
+                .snapshot
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            apply(&mut snapshot);
+            snapshot.clone()
+        };
+        if let Err(error) = self.app.emit("telegram://call", &snapshot) {
+            eprintln!("[group-call] emit state: {error}");
+        }
+    }
+
+    fn set_phase(&self, phase: &str, connection: &str) {
+        self.update(|snapshot| {
+            snapshot.phase = phase.into();
+            snapshot.connection = connection.into();
+            if phase == "active" && snapshot.started_at.is_none() {
+                snapshot.started_at = Some(
+                    self.connected_at
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .unwrap_or_else(crate::local_data::now),
+                );
+            }
+        });
+    }
+
+    fn set_error(&self, message: String) {
+        self.update(|snapshot| {
+            snapshot.phase = "error".into();
+            snapshot.error = Some(message);
+        });
+    }
+
+    fn call(&self) -> Option<base::InputGroupCall> {
+        self.call
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    fn feed_call_frame(
+        &self,
+        local: bool,
+        codec: ntgcalls::Codec,
+        rotation: ntgcalls::VideoRotation,
+        data: &[u8],
+    ) {
+        use std::io::Write as _;
+        let (decoders, failed) = if local {
+            (&self.local_decoder, &self.local_decoder_failed)
+        } else {
+            (&self.remote_decoder, &self.remote_decoder_failed)
+        };
+        if failed.load(Ordering::Relaxed) {
+            return;
+        }
+        let slot = if local {
+            self.local_frame.clone()
+        } else {
+            self.remote_frame.clone()
+        };
+        let Ok(mut guard) = decoders.lock() else {
+            return;
+        };
+        let needs_spawn = match guard.as_ref() {
+            Some(decoder) => decoder.codec != codec,
+            None => true,
+        };
+        if needs_spawn {
+            *guard = spawn_call_decoder(codec, rotation, slot);
+            if guard.is_none() {
+                failed.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
+        let write_ok = {
+            let decoder = guard.as_mut().expect("decoder just spawned");
+            match decoder.stdin.as_mut() {
+                Some(stdin) => stdin.write_all(data).is_ok(),
+                None => false,
+            }
+        };
+        if !write_ok {
+            *guard = None;
+            failed.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Feed the connection params from Telegram into ntgcalls. `params` is the
+    /// `DataJSON` payload of `UpdateGroupCallConnection` or the join response.
+    async fn connect(&self, params: String) -> Result<(), String> {
+        let chat_id = self.chat_id;
+        ntg_run!(self, |ntg| ntg.connect(chat_id, &params, false))
+            .await
+            .map_err(|error| format!("Could not connect the group call: {error}"))?;
+        self.set_phase("connecting", "connecting");
+        Ok(())
+    }
+
+    async fn configure_media(&self, video: bool) -> Result<(), String> {
+        let microphone = ntgcalls::AudioDescription {
+            media_source: ntgcalls::MediaSource::Device,
+            sample_rate: 48_000,
+            channel_count: 1,
+            input: String::new(),
+            keep_open: true,
+            bitrate: None,
+            format: None,
+            max_delay_ms: None,
+        };
+        let speaker = microphone.clone();
+        let camera = video.then(|| ntgcalls::VideoDescription {
+            media_source: ntgcalls::MediaSource::Device,
+            width: 1280,
+            height: 720,
+            fps: 30,
+            input: String::new(),
+            keep_open: true,
+            format: None,
+        });
+        let media = ntgcalls::MediaDescription {
+            microphone: Some(microphone),
+            speaker: Some(speaker),
+            camera,
+            screen: None,
+        };
+        let playback = media.clone();
+        let chat_id = self.chat_id;
+        ntg_run!(self, |ntg| ntg.set_stream_sources(
+            chat_id,
+            ntgcalls::StreamMode::Capture,
+            &media
+        ))
+        .await
+        .map_err(|error| format!("Could not open group call capture devices: {error}"))?;
+        ntg_run!(self, |ntg| ntg.set_stream_sources(
+            chat_id,
+            ntgcalls::StreamMode::Playback,
+            &playback
+        ))
+        .await
+        .map_err(|error| format!("Could not open group call playback devices: {error}"))?;
+        Ok(())
+    }
+
+    /// Apply one participant list: join video streams for participants whose
+    /// video turned on, stop streams for participants that left.
+    async fn apply_participants(
+        &self,
+        participants: &[base::GroupCallParticipant],
+    ) -> Result<(), String> {
+        let mut joined: HashSet<i64> = self
+            .video_participants
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        for participant in participants {
+            let base::GroupCallParticipant::GroupCallParticipant(participant) = participant;
+            let user_id = match &participant.peer {
+                base::Peer::PeerUser(user) => user.user_id,
+                _ => continue,
+            };
+            if participant.left {
+                if joined.remove(&user_id) {
+                    let _ = ntg_run!(self, |ntg| ntg.stop(user_id)).await;
+                }
+                continue;
+            }
+            let Some(video) = participant.video.as_ref() else {
+                continue;
+            };
+            let base::GroupCallParticipantVideo::GroupCallParticipantVideo(video) = video;
+            if video.paused || joined.contains(&user_id) {
+                continue;
+            }
+            let groups: Vec<ntgcalls::SsrcGroup> = video
+                .source_groups
+                .iter()
+                .map(|group| {
+                    let base::GroupCallParticipantVideoSourceGroup::GroupCallParticipantVideoSourceGroup(group) = group;
+                    ntgcalls::SsrcGroup {
+                        semantics: group.semantics.clone(),
+                        ssrcs: group.sources.iter().map(|ssrc| *ssrc as u32).collect(),
+                    }
+                })
+                .collect();
+            let chat_id = self.chat_id;
+            let endpoint = video.endpoint.clone();
+            ntg_run!(self, |ntg| ntg
+                .add_incoming_video(chat_id, user_id, &endpoint, &groups))
+            .await
+            .map_err(|error| format!("Could not attach the participant video: {error}"))?;
+            joined.insert(user_id);
+        }
+        *self
+            .video_participants
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = joined;
+        Ok(())
+    }
+
+    async fn stop_media(&self) {
+        let chat_id = self.chat_id;
+        let _ = ntg_run!(self, |ntg| ntg.stop(chat_id)).await;
+    }
+}
+
+/// Resolve a chat's peer for `join_as`. Groups and channels use different
+/// peer variants; a private chat cannot host a group call.
+async fn group_join_as(client: &Client, chat_id: i64) -> Result<base::InputPeer, String> {
+    client
+        .resolve_peer(chat_id)
+        .await
+        .map_err(|error| format!("Could not resolve the chat: {error}"))
+}
+
+impl CallManager {
+    /// One group call runtime per account. Unlike 1:1 calls, a runtime
+    /// outlives a single call so the participant list can persist between
+    /// joins in the same voice chat.
+    fn group_runtime(&self, account: &str) -> Option<Arc<GroupCallRuntime>> {
+        self.group_runtimes
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(account)
+            .cloned()
+    }
+
+    pub fn group_snapshot(&self, account: &str) -> CallSnapshot {
+        self.group_runtime(account)
+            .map_or_else(|| CallSnapshot::idle(account), |runtime| runtime.snapshot())
+    }
+
+    async fn ensure_group_runtime(
+        &self,
+        account: &str,
+        client: &Client,
+        app: &native_host::AppHandle,
+        chat_id: i64,
+    ) -> Result<Arc<GroupCallRuntime>, String> {
+        if let Some(runtime) = self.group_runtime(account) {
+            return Ok(runtime);
+        }
+        let runtime = Arc::new(GroupCallRuntime {
+            app: app.clone(),
+            client: client.clone(),
+            ntg: Arc::new(StdMutex::new(ntgcalls::NTgCalls::new())),
+            handle: tokio::runtime::Handle::current(),
+            chat_id,
+            call: StdMutex::new(None),
+            self_source: StdMutex::new(None),
+            snapshot: StdMutex::new(CallSnapshot::idle(account)),
+            connected_at: StdMutex::new(None),
+            video_participants: StdMutex::new(HashSet::new()),
+            remote_frame: Arc::new(StdMutex::new(None)),
+            local_frame: Arc::new(StdMutex::new(None)),
+            remote_decoder: StdMutex::new(None),
+            local_decoder: StdMutex::new(None),
+            remote_decoder_failed: AtomicBool::new(false),
+            local_decoder_failed: AtomicBool::new(false),
+        });
+        let weak = Arc::downgrade(&runtime);
+        let mut ntg = ntgcalls::NTgCalls::new();
+        ntg.on_connection_change(move |_chat_id, info| {
+            if let Some(runtime) = weak.upgrade() {
+                match info.state {
+                    ntgcalls::ConnectionState::Connected => {
+                        if let Ok(mut decoder) = runtime.remote_decoder.lock() {
+                            *decoder = None;
+                        }
+                        if let Ok(mut decoder) = runtime.local_decoder.lock() {
+                            *decoder = None;
+                        }
+                        runtime
+                            .remote_decoder_failed
+                            .store(false, Ordering::Relaxed);
+                        runtime.local_decoder_failed.store(false, Ordering::Relaxed);
+                        if let Ok(mut frame) = runtime.remote_frame.lock() {
+                            *frame = None;
+                        }
+                        if let Ok(mut frame) = runtime.local_frame.lock() {
+                            *frame = None;
+                        }
+                        *runtime
+                            .connected_at
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner()) =
+                            Some(crate::local_data::now());
+                        runtime.set_phase("active", "connected");
+                    }
+                    ntgcalls::ConnectionState::Connecting => {
+                        runtime.set_phase("connecting", "connecting")
+                    }
+                    ntgcalls::ConnectionState::Closed
+                    | ntgcalls::ConnectionState::Failed
+                    | ntgcalls::ConnectionState::Timeout => {
+                        runtime.set_phase("ended", "closed");
+                    }
+                }
+            }
+        });
+        let weak = Arc::downgrade(&runtime);
+        ntg.on_frames(move |_chat_id, mode, device, frames| {
+            let is_remote = mode == ntgcalls::StreamMode::Playback;
+            if !is_remote && device != ntgcalls::StreamDevice::Camera {
+                return;
+            }
+            let Some(runtime) = weak.upgrade() else {
+                return;
+            };
+            for frame in &frames {
+                let codec = frame.frame_data.codec;
+                if codec == ntgcalls::Codec::I420 {
+                    let Some(converted) = i420_to_rgb(
+                        &frame.data,
+                        u32::from(frame.frame_data.width),
+                        u32::from(frame.frame_data.height),
+                        frame.frame_data.rotation,
+                    ) else {
+                        continue;
+                    };
+                    let slot = if is_remote {
+                        &runtime.remote_frame
+                    } else {
+                        &runtime.local_frame
+                    };
+                    if let Ok(mut target) = slot.lock() {
+                        *target = Some(converted);
+                    }
+                    break;
+                }
+                if matches!(
+                    codec,
+                    ntgcalls::Codec::H264
+                        | ntgcalls::Codec::H265
+                        | ntgcalls::Codec::Vp8
+                        | ntgcalls::Codec::Vp9
+                        | ntgcalls::Codec::Av1
+                ) {
+                    runtime.feed_call_frame(
+                        !is_remote,
+                        codec,
+                        frame.frame_data.rotation,
+                        &frame.data,
+                    );
+                }
+            }
+        });
+        *runtime
+            .ntg
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = ntg;
+        self.group_runtimes
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(account.into(), runtime.clone());
+        Ok(runtime)
+    }
+
+    /// Apply one raw update to the account's group call runtime. Used for
+    /// both live updates and the updates bundled in the join response.
+    async fn apply_group_update(
+        &self,
+        _account: &str,
+        runtime: &Arc<GroupCallRuntime>,
+        update: &base::Update,
+    ) {
+        match update {
+            base::Update::UpdateGroupCallConnection(data) => {
+                let base::DataJSON::DataJSON(params) = &data.params;
+                if let Err(error) = runtime.connect(params.data.clone()).await {
+                    runtime.set_error(error);
+                }
+            }
+            base::Update::UpdateGroupCallParticipants(data) => {
+                *runtime
+                    .call
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = Some(data.call.clone());
+                if let Err(error) = runtime.apply_participants(&data.participants).await {
+                    runtime.set_error(error);
+                }
+                // Remember our own source so LeaveGroupCall can address it.
+                for participant in &data.participants {
+                    let base::GroupCallParticipant::GroupCallParticipant(participant) = participant;
+                    if participant.is_self {
+                        *runtime
+                            .self_source
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner()) = Some(participant.source);
+                    }
+                }
+            }
+            base::Update::UpdateGroupCall(data) => {
+                let base::GroupCall::GroupCallDiscarded(discarded) = &data.call else {
+                    return;
+                };
+                runtime.stop_media().await;
+                runtime.update(|snapshot| {
+                    snapshot.phase = "ended".into();
+                    snapshot.connection = "closed".into();
+                    snapshot.started_at =
+                        Some(crate::local_data::now() - i64::from(discarded.duration));
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+impl TelegramState {
+    pub async fn group_call_state(&self, account: &str) -> CallSnapshot {
+        self.calls.group_snapshot(account)
+    }
+
+    /// Join a group call in `chat_id` (a group/supergroup voice or video
+    /// chat). The chat must expose a running call through `chatFull.call`;
+    /// joining starts a new call only when the chat has none.
+    pub async fn join_group_call(
+        self: &Arc<Self>,
+        account: &str,
+        chat_id: i64,
+        video: bool,
+        muted: bool,
+        app: &native_host::AppHandle,
+    ) -> Result<CallSnapshot, String> {
+        let client = self
+            .authorized_client(account)
+            .await
+            .map_err(|error| error.message)?;
+        self.calls.ensure_listener(self, account, &client);
+        let runtime = self
+            .calls
+            .ensure_group_runtime(account, &client, app, chat_id)
+            .await?;
+        if matches!(runtime.snapshot().phase.as_str(), "connecting" | "active") {
+            return Err("A group call is already joined.".into());
+        }
+        // The call must exist already; a chat without a running call cannot
+        // be joined (creating one needs phone.createGroupCall, a separate flow).
+        let join_as = group_join_as(&client, chat_id).await?;
+        let full = match &join_as {
+            base::InputPeer::InputPeerChannel(channel) => {
+                let response = client
+                    .invoke(&functions::channels::GetFullChannel {
+                        channel: base::InputChannel::InputChannel(Box::new(types::InputChannel {
+                            channel_id: channel.channel_id,
+                            access_hash: channel.access_hash,
+                        })),
+                    })
+                    .await
+                    .map_err(|error| format!("Could not load this chat's call: {error}"))?;
+                let base::messages::ChatFull::ChatFull(full) = response;
+                full.full_chat
+            }
+            base::InputPeer::InputPeerChat(chat) => {
+                let response = client
+                    .invoke(&functions::messages::GetFullChat {
+                        chat_id: chat.chat_id,
+                    })
+                    .await
+                    .map_err(|error| format!("Could not load this chat's call: {error}"))?;
+                let base::messages::ChatFull::ChatFull(full) = response;
+                full.full_chat
+            }
+            _ => return Err("Group calls need a group or channel chat.".to_owned()),
+        };
+        let call = match &full {
+            base::ChatFull::ChannelFull(full) => full.call.clone(),
+            base::ChatFull::ChatFull(full) => full.call.clone(),
+            _ => None,
+        }
+        .ok_or_else(|| "This chat has no running voice chat to join.".to_owned())?;
+        // ntgcalls builds the join payload (SSRCs, media description) that
+        // Telegram expects in `params`.
+        let params_json = ntg_run!(runtime, |ntg| ntg.create_call(chat_id))
+            .await
+            .map_err(|error| format!("Could not start the group call media: {error}"))?;
+        runtime.configure_media(video).await?;
+        runtime.update(|snapshot| {
+            snapshot.direction = "group".into();
+            snapshot.video = video;
+            snapshot.muted = muted;
+        });
+        let request = functions::phone::JoinGroupCall {
+            muted,
+            video_stopped: !video,
+            call,
+            join_as,
+            invite_hash: None,
+            public_key: None,
+            block: None,
+            params: base::DataJSON::DataJSON(Box::new(types::DataJSON { data: params_json })),
+        };
+        let response = client
+            .invoke(&request)
+            .await
+            .map_err(|error| format!("Telegram could not join the voice chat: {error}"))?;
+        // The join response carries our self source and the initial
+        // participant list; connection params arrive through
+        // UpdateGroupCallConnection, which apply_group_update routes to
+        // `connect`.
+        if let base::Updates::Updates(updates) = &response {
+            for update in &updates.updates {
+                self.calls
+                    .apply_group_update(account, &runtime, update)
+                    .await;
+            }
+        }
+        Ok(runtime.snapshot())
+    }
+
+    pub async fn leave_group_call(&self, account: &str) -> Result<CallSnapshot, String> {
+        let runtime = self
+            .calls
+            .group_runtime(account)
+            .ok_or_else(|| "There is no joined voice chat.".to_owned())?;
+        if let Some(call) = runtime.call() {
+            let source = runtime
+                .self_source
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or(0);
+            let request = functions::phone::LeaveGroupCall { call, source };
+            let _ = runtime.client.invoke(&request).await;
+        }
+        runtime.stop_media().await;
+        runtime.set_phase("ended", "closed");
+        Ok(runtime.snapshot())
+    }
+
+    pub async fn set_group_call_muted(
+        &self,
+        account: &str,
+        muted: bool,
+    ) -> Result<CallSnapshot, String> {
+        let runtime = self
+            .calls
+            .group_runtime(account)
+            .ok_or_else(|| "There is no joined voice chat.".to_owned())?;
+        let chat_id = runtime.chat_id;
+        if muted {
+            ntg_run!(runtime, |ntg| ntg.mute(chat_id))
+                .await
+                .map_err(|error| format!("Could not mute the microphone: {error}"))?;
+        } else {
+            ntg_run!(runtime, |ntg| ntg.unmute(chat_id))
+                .await
+                .map_err(|error| format!("Could not unmute the microphone: {error}"))?;
+        }
+        runtime.update(|snapshot| snapshot.muted = muted);
+        Ok(runtime.snapshot())
+    }
+
+    pub fn group_call_frame(&self, account: &str, local: bool) -> Option<(u32, u32, Vec<u8>)> {
+        let runtime = self.calls.group_runtime(account)?;
+        let slot = if local {
+            &runtime.local_frame
+        } else {
+            &runtime.remote_frame
+        };
+        let frame = slot.lock().ok()?.clone();
+        frame
     }
 }
 

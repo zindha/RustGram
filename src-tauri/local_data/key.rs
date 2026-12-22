@@ -51,7 +51,7 @@ impl ProtectedKey {
     }
 
     #[cfg(test)]
-    pub(super) fn test_key(value: u8) -> Self {
+    pub(crate) fn test_key(value: u8) -> Self {
         Self(Zeroizing::new([value; 32]))
     }
 }

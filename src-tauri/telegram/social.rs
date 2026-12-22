@@ -241,6 +241,7 @@ fn map_member(member: ChatMember) -> ManagedMember {
 pub struct ManagedChat {
     pub account_id: String,
     pub id: String,
+    pub kind: String,
     pub title: String,
     pub username: Option<String>,
     pub description: Option<String>,
@@ -259,6 +260,15 @@ pub(crate) fn map_chat(account_id: &str, chat: &Chat) -> ManagedChat {
     ManagedChat {
         account_id: account_id.into(),
         id: chat.id.to_string(),
+        kind: match chat.kind {
+            ChatType::Private => "private",
+            ChatType::Bot => "bot",
+            ChatType::Group => "group",
+            ChatType::Supergroup => "supergroup",
+            ChatType::Channel => "channel",
+            _ => "private",
+        }
+        .into(),
         title: super::chat_title(chat).unwrap_or_else(|| chat.id.to_string()),
         username: chat.username.clone(),
         description: chat.description.clone(),

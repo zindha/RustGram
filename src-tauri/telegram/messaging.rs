@@ -1258,6 +1258,42 @@ impl TelegramState {
         Ok(projected)
     }
 
+    /// Send a round video note recorded in the app. Telegram renders it as a
+    /// circular message; `length` is the diameter in pixels.
+    pub async fn send_video_note(
+        &self,
+        account: &str,
+        chat: &str,
+        path: &std::path::Path,
+        duration_secs: i32,
+        app: &native_host::AppHandle,
+    ) -> Result<ConversationMessage, ApiError> {
+        let chat_id = validate_chat_id(chat)?;
+        let client = self.messaging_client(account).await?;
+        let message = match client
+            .send_video_note(chat_id, path)
+            .duration(duration_secs.max(1))
+            .length(240)
+            .await
+        {
+            Ok(message) => message,
+            Err(error) => return Err(self.conversation_error(account, app, &error).await),
+        };
+        let projected = super::conversations::project_message(account, &message);
+        let events = self
+            .cache
+            .apply_live_message(
+                account,
+                super::conversations::project_chat(account, &message.chat),
+                projected.clone(),
+                true,
+            )
+            .await
+            .map_err(|_| ApiError::new("cache_error", "Could not save the message locally."))?;
+        super::conversations::emit_events(app, events);
+        Ok(projected)
+    }
+
     pub async fn list_drafts(&self, account: &str) -> Result<Vec<ChatDraft>, ApiError> {
         self.require_cached_account(account)
             .await

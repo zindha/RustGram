@@ -54,6 +54,8 @@ Implemented in the native shell:
 - An Appearance settings panel also applies bubble shape (rounded/square), chat font family and size, a global wallpaper tint (none/aurora/dusk/paper/dots/grid), and the app icon pack (classic/emerald/amber); all persist. The language picker stores the locale; choosing Arabic mirrors the whole UI right-to-left (sidebar on the right, messages flipped) while text and images stay upright, and the choice persists. The UI-chrome strings remain English until translated, and the message editor stays left-to-right (Slint bidirectional-text editing limitation, `slint-ui/slint#7841`). Icon packs set the window/taskbar icon through `WM_SETICON` on RustGram's own window (discovered by process id), since Slint exposes no runtime icon API.
 - Older-history loading through a load/retry control; live refreshes retain loaded history. Scroll updates follow the bottom only when already near it and preserve position when older messages are prepended.
 - Conversation-scoped async results and composer recovery across chat switches. Failed sends retain text, reply/edit context, and staged attachment; text/reply drafts also persist per chat in the encrypted store and restore on reopen.
+- Experimental secret chats (testing only): select the lock beside the call buttons in a private conversation to start a text chat. The sidebar lock opens requests and active secret chats. The encrypted local database keeps keys, pending requests, peer identifiers, sequence counters and the newest 128 non-timed text messages per chat (sent and received combined). Up to 256 messages are visible in memory during a session. Drafts stay in memory and clear when the panel closes. Signing out or ending a chat removes its saved state and history. If a send is interrupted and delivery is uncertain, end the chat and start a new one to avoid reusing a sequence number. Interoperability with official Telegram clients is unverified.
+- New secret chats automatically request key rotation after more than 100 messages (sent and received, including service messages) or more than seven days, once the key has been used to send a message. Rotation progress survives restart in encrypted storage. Older chats missing the original exchange parameters remain readable. Start a new secret chat from the private conversation to send again. Authenticated incoming deletion and clear-history requests remove messages from memory and encrypted storage without ending the chat.
 - ntgcalls dynamic loading for the call backend.
 
 Also implemented in the native shell:
@@ -92,7 +94,7 @@ Still outstanding:
 
 Deferred (not implemented; each needs a live account and/or a design decision first):
 
-- Secret chats (raw `encrypted.*` functions exist, but a working implementation needs the full DH key-exchange state machine plus layer-specific encrypted-message serialization — not attempted blind).
+- Secret chat timed messages, media, outgoing message deletion and recovery of missing encrypted messages.
 - Group video calls/voice chats (ntgcalls exposes `create_call`/`connect` group primitives and raw `phone.joinGroupCall` exists, but vaegram has no hand-written join/encryption-params/signaling methods, and the params relay cannot be verified without a live account).
 - Round-video recording (no camera capture path exists; voice notes are supported).
 - Full Arabic RTL *editing* (the layout now mirrors for Arabic, but the text-input caret/selection stays LTR in the message editor until Slint fixes bidirectional editing, `slint-ui/slint#7841`; UI-chrome translation to Arabic is also not done, so strings stay English).
@@ -115,8 +117,16 @@ Per-user MSI installer: after staging, run `scripts\build-msi.ps1` to produce `d
 
 ```text
 src-tauri/
-  main.rs                  Native entry point and login window wiring
+  ui/mod.rs                Binary entry point (main) and UI module tree
+  ui/app.rs                Application wiring: window, login, chat, composer, settings handlers
+  ui/handlers/            Feature callback registration split out of app.rs (groups, downloads, bookmarks, editor, export, paste, calls, outbox)
   ui/app.slint             Slint interface
+  ui/appearance.rs         Theme palette resolution and application
+  ui/playback.rs           Audio/video playback and voice recording
+  ui/media_thumb.rs        Media preview decoding
+  ui/tray.rs               Windows tray icon
+  ui/platform.rs           OS helpers (theme, idle time, font fallbacks, app dirs)
+  ui/deep_link.rs          tg:// / telegram:// / t.me link parsing
   telegram/                Telegram backend
   local_data/              Encrypted storage and settings
 native/

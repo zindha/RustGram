@@ -1,0 +1,698 @@
+//! Device-local secret chats. No secret text or key material enters the cloud chat cache.
+use super::{secret_crypto::*, secret_wire as wire};
+use num_bigint::BigUint;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+};
+use subtle::ConstantTimeEq;
+use vaegram::{
+    raw::{base, functions::messages as rpc, types},
+    Client,
+};
+use zeroize::Zeroizing;
+
+mod rotation;
+mod store;
+use rotation::Rotation;
+pub(crate) use store::{history_migration, migration, rotation_migration};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EncryptedChatState {
+    Pending,
+    Ready,
+    Discarded,
+}
+
+/// Safe to expose to the presentation layer; excludes private and shared keys.
+#[derive(Clone, Debug)]
+pub struct SecretChat {
+    pub chat_id: i64,
+    pub user_id: i64,
+    pub state: EncryptedChatState,
+    pub originator: bool,
+    pub read_only: bool,
+}
+
+#[derive(Clone)]
+pub struct SecretMessage {
+    pub random_id: i64,
+    pub outgoing: bool,
+    pub text: String,
+}
+
+pub(super) enum History {
+    Unchanged,
+    Append(SecretMessage),
+    Delete(std::collections::HashSet<i64>),
+    Clear,
+}
+
+enum Exchange {
+    Requested(Vec<u8>),
+    Waiting(DhParams, BigUint),
+    Ready(Zeroizing<Vec<u8>>),
+}
+
+struct Session {
+    info: SecretChat,
+    access_hash: i64,
+    exchange: Exchange,
+    rotation: Option<Rotation>,
+    sent: i32,
+    received: i32,
+    ack: i32,
+    // An interrupted RPC may already have reached Telegram. Never reuse its sequence.
+    uncertain: bool,
+    messages: VecDeque<SecretMessage>,
+}
+
+fn random<const N: usize>() -> Result<[u8; N], String> {
+    let mut buf = [0; N];
+    getrandom::fill(&mut buf).map_err(|_| "Missing system entropy")?;
+    Ok(buf)
+}
+
+fn valid_group(g: i32, p: &[u8]) -> bool {
+    // Telegram's documented safe prime, also pinned by vaegram.
+    const PRIME_HASH: [u8; 32] = [
+        2, 248, 94, 118, 135, 252, 111, 51, 186, 103, 130, 38, 169, 99, 179, 200, 161, 145, 180,
+        124, 137, 12, 243, 13, 235, 225, 124, 29, 98, 59, 90, 241,
+    ];
+    matches!(g, 3 | 4 | 5 | 7) && Sha256::digest(p)[..] == PRIME_HASH
+}
+
+fn shared(
+    params: &DhParams,
+    private: &BigUint,
+    public: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, String> {
+    validate_public(params, public)?;
+    compute_shared_secret(params, private, public).map(Zeroizing::new)
+}
+
+fn validate_public(params: &DhParams, public: &[u8]) -> Result<(), String> {
+    if public.len() > 256 {
+        return Err("Invalid DH public key size".into());
+    }
+    let value = BigUint::from_bytes_be(public);
+    let margin = BigUint::from(1u8) << 1984usize;
+    if value <= margin || value >= BigUint::from_bytes_be(&params.p) - margin {
+        return Err("Invalid DH public key".into());
+    }
+    Ok(())
+}
+
+impl Session {
+    fn new(id: i32, user_id: i64, access_hash: i64, exchange: Exchange) -> Self {
+        let originator = matches!(exchange, Exchange::Waiting(..));
+        let info = SecretChat {
+            chat_id: id.into(),
+            user_id,
+            state: EncryptedChatState::Pending,
+            originator,
+            read_only: false,
+        };
+        Self {
+            info,
+            access_hash,
+            exchange,
+            rotation: None,
+            sent: i32::from(originator),
+            received: i32::from(!originator),
+            ack: i32::from(originator),
+            uncertain: false,
+            messages: VecDeque::new(),
+        }
+    }
+    fn peer(&self) -> base::InputEncryptedChat {
+        base::InputEncryptedChat::InputEncryptedChat(Box::new(types::InputEncryptedChat {
+            chat_id: self.info.chat_id as i32,
+            access_hash: self.access_hash,
+        }))
+    }
+    fn activate(
+        &mut self,
+        key: Zeroizing<Vec<u8>>,
+        chat: &types::EncryptedChat,
+        params: &DhParams,
+    ) -> Result<(), String> {
+        let peer = if self.info.originator {
+            chat.participant_id
+        } else {
+            chat.admin_id
+        };
+        if i64::from(chat.id) != self.info.chat_id
+            || peer != self.info.user_id
+            || key_fingerprint(&key) != chat.key_fingerprint
+        {
+            return Err("Secret chat identity or fingerprint mismatch".into());
+        }
+        self.rotation = Some(Rotation::new(params, &key));
+        self.access_hash = chat.access_hash;
+        self.exchange = Exchange::Ready(key);
+        self.info.state = EncryptedChatState::Ready;
+        Ok(())
+    }
+    fn key(&self) -> Result<&[u8], String> {
+        match &self.exchange {
+            Exchange::Ready(key) => Ok(key),
+            _ => Err("Secret chat is pending".into()),
+        }
+    }
+    fn outbound(&self) -> Result<&Rotation, String> {
+        if self.uncertain {
+            return Err(
+                "Delivery is uncertain. End this chat and start a new one before sending again."
+                    .into(),
+            );
+        }
+        self.rotation.as_ref().ok_or_else(|| {
+            "This chat is read-only. Start a new secret chat to send messages.".into()
+        })
+    }
+    fn direction(&self, outgoing: bool) -> Direction {
+        if self.info.originator == outgoing {
+            Direction::Originator
+        } else {
+            Direction::Peer
+        }
+    }
+    fn encrypt(&self, payload: &[u8]) -> Result<Vec<u8>, String> {
+        let key = self.key()?;
+        let mut raw = (payload.len() as u32).to_le_bytes().to_vec();
+        raw.extend(payload);
+        let start = raw.len();
+        raw.resize((start + 12).next_multiple_of(16), 0);
+        getrandom::fill(&mut raw[start..]).map_err(|_| "Missing system entropy")?;
+        let keys = derive_message_keys(key, &raw, self.direction(true));
+        let mut data = key_fingerprint(key).to_le_bytes().to_vec();
+        data.extend(keys.msg_key);
+        data.extend(aes_ige_encrypt(&raw, &keys.aes_key, &keys.aes_iv)?);
+        Ok(data)
+    }
+    fn receive(&mut self, data: &[u8]) -> Result<History, String> {
+        if !(40..=1048576).contains(&data.len()) {
+            return Err("Invalid encrypted envelope".into());
+        }
+        let current = self.key()?;
+        let alternate = data[..8] != key_fingerprint(current).to_le_bytes();
+        let key = if alternate {
+            self.rotation
+                .as_ref()
+                .and_then(Rotation::alternate)
+                .filter(|key| data[..8] == key_fingerprint(key).to_le_bytes())
+                .ok_or("Unknown secret key")?
+        } else {
+            current
+        };
+        let mut msg = [0; 16];
+        msg.copy_from_slice(&data[8..24]);
+        let direction = self.direction(false);
+        let (aes, iv) = derive_aes_from_msg_key(key, &msg, direction);
+        let raw = aes_ige_decrypt(&data[24..], &aes, &iv)?;
+        if !bool::from(compute_msg_key(key, &raw, direction).ct_eq(&msg)) {
+            return Err("Secret message authentication failed".into());
+        }
+        let mut length = [0; 4];
+        length.copy_from_slice(&raw[..4]);
+        let len = u32::from_le_bytes(length) as usize;
+        if len % 4 != 0 || !(12..=1024).contains(&(raw.len() - 4).saturating_sub(len)) {
+            return Err("Invalid secret message padding".into());
+        }
+        let (ack, change, action) =
+            wire::decode(&raw[4..4 + len], self.received, self.sent, self.ack)?;
+        if let Some(rotation) = &mut self.rotation {
+            rotation.incoming(&mut self.exchange, alternate, action)?;
+        }
+        self.received = self.received.checked_add(2).ok_or("Sequence exhausted")?;
+        self.ack = ack;
+        Ok(change)
+    }
+
+    fn apply_history(&mut self, change: History) {
+        match change {
+            History::Unchanged => (),
+            History::Append(m) => self.record(m.random_id, m.outgoing, m.text),
+            History::Delete(ids) => self.messages.retain(|m| !ids.contains(&m.random_id)),
+            History::Clear => self.messages.clear(),
+        }
+    }
+    fn record(&mut self, random_id: i64, outgoing: bool, text: String) {
+        if self.messages.len() == 256 {
+            self.messages.pop_front();
+        }
+        self.messages.push_back(SecretMessage {
+            random_id,
+            outgoing,
+            text,
+        });
+    }
+}
+
+#[derive(Clone)]
+pub struct SecretChatManager {
+    client: Client,
+    store: store::Store,
+    sessions: Arc<Mutex<HashMap<i64, Session>>>,
+    // Serialize lifecycle updates with RPC replies, including early acceptance.
+    operations: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl SecretChatManager {
+    pub(super) async fn restore(
+        client: Client,
+        pool: &sqlx::SqlitePool,
+        account: &str,
+    ) -> Result<Self, String> {
+        let (store, sessions) = store::Store::open(pool, account).await?;
+        Ok(Self {
+            client,
+            store,
+            sessions: Arc::new(Mutex::new(sessions)),
+            operations: Arc::default(),
+        })
+    }
+
+    // The operations mutex serializes publishers. Reuse the in-memory history,
+    // which may contain more entries than the persistent checkpoint.
+    async fn publish(&self, mut staged: Session, change: History) -> Result<(), String> {
+        self.store
+            .commit(store::Record::from(&staged), &change)
+            .await?;
+        let mut sessions = self.sessions();
+        let live = sessions
+            .get_mut(&staged.info.chat_id)
+            .ok_or("Chat closed")?;
+        staged.messages = std::mem::take(&mut live.messages);
+        staged.apply_history(change);
+        *live = staged;
+        Ok(())
+    }
+
+    async fn remove(&self, id: i64) -> Result<(), String> {
+        self.store.remove(id).await?;
+        self.sessions().remove(&id);
+        Ok(())
+    }
+    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Session>> {
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn list_chats(&self) -> Vec<SecretChat> {
+        self.sessions().values().map(|s| s.info.clone()).collect()
+    }
+    pub fn get_chat(&self, id: i64) -> Option<SecretChat> {
+        self.sessions().get(&id).map(|s| s.info.clone())
+    }
+    pub fn messages(&self, id: i64) -> Vec<SecretMessage> {
+        self.sessions()
+            .get(&id)
+            .map(|s| s.messages.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    async fn keys(&self) -> Result<(DhParams, BigUint, Vec<u8>), String> {
+        let response = self
+            .client
+            .invoke(&rpc::GetDhConfig {
+                version: 0,
+                random_length: 256,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let base::messages::DhConfig::DhConfig(c) = response else {
+            return Err("Missing Telegram DH config".into());
+        };
+        if c.random.len() != 256 || !valid_group(c.g, &c.p) {
+            return Err("Unsupported Telegram DH configuration".into());
+        }
+        let params = DhParams {
+            g: c.g,
+            p: c.p,
+            random: c.random,
+        };
+        let private = generate_private_key(&params.random)?;
+        let public = compute_public_key(&params, &private)?;
+        Ok((params, private, public))
+    }
+
+    pub async fn request_chat(&self, user_id: i64) -> Result<(SecretChat, i32), String> {
+        let base::InputPeer::InputPeerUser(user) = self
+            .client
+            .resolve_peer(user_id)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Err("Select a Telegram user".into());
+        };
+        let (params, private, g_a) = self.keys().await?;
+        let random_id = i32::from_le_bytes(random()?);
+        let _guard = self.operations.lock().await;
+        let response = self
+            .client
+            .invoke(&rpc::RequestEncryption {
+                user_id: base::InputUser::InputUser(Box::new(types::InputUser {
+                    user_id: user.user_id,
+                    access_hash: user.access_hash,
+                })),
+                random_id,
+                g_a,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let base::EncryptedChat::EncryptedChatWaiting(chat) = response else {
+            return Err("Unexpected secret request response".into());
+        };
+        if chat.participant_id != user_id {
+            return Err("Unexpected secret chat participant".into());
+        }
+        let session = Session::new(
+            chat.id,
+            user_id,
+            chat.access_hash,
+            Exchange::Waiting(params, private),
+        );
+        let info = session.info.clone();
+        self.store.save(store::Record::from(&session)).await?;
+        self.sessions().insert(info.chat_id, session);
+        Ok((info, random_id))
+    }
+
+    pub async fn accept_chat(&self, id: i64) -> Result<SecretChat, String> {
+        let _guard = self.operations.lock().await;
+        let (peer, public) = {
+            let sessions = self.sessions();
+            let s = sessions.get(&id).ok_or("Unknown request")?;
+            let Exchange::Requested(public) = &s.exchange else {
+                return Err("No incoming request".into());
+            };
+            (s.peer(), public.clone())
+        };
+        let (params, private, g_b) = self.keys().await?;
+        let key = shared(&params, &private, &public)?;
+        let response = self
+            .client
+            .invoke(&rpc::AcceptEncryption {
+                peer,
+                g_b,
+                key_fingerprint: key_fingerprint(&key),
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        let base::EncryptedChat::EncryptedChat(chat) = response else {
+            return Err("Unexpected secret acceptance response".into());
+        };
+        self.sessions()
+            .get_mut(&id)
+            .ok_or("Unknown request")?
+            .activate(key, &chat, &params)?;
+        self.send(id, None).await?;
+        self.get_chat(id).ok_or_else(|| "Chat closed".into())
+    }
+
+    pub async fn send_message(&self, id: i64, text: &str) -> Result<i64, String> {
+        let _guard = self.operations.lock().await;
+        self.maintain(id).await?;
+        let result = self.send(id, Some(text)).await?;
+        self.try_maintain(id).await;
+        Ok(result)
+    }
+
+    // Caller holds operations. A due request or a saved response precedes text.
+    async fn maintain(&self, id: i64) -> Result<(), String> {
+        let pending = {
+            let mut sessions = self.sessions();
+            let s = sessions.get_mut(&id).ok_or("Chat closed")?;
+            if s.uncertain {
+                return Ok(());
+            }
+            let Some(rotation) = &mut s.rotation else {
+                return Ok(());
+            };
+            rotation.start(rotation::now())?;
+            rotation.queued().is_some()
+        };
+        if pending {
+            self.send(id, None).await?;
+        }
+        Ok(())
+    }
+
+    async fn try_maintain(&self, id: i64) {
+        if self.maintain(id).await.is_err() {
+            eprintln!("[telegram] Secret chat key exchange could not advance");
+        }
+    }
+
+    pub(super) async fn maintain_keys(&self) {
+        let ids: Vec<_> = self
+            .sessions()
+            .iter()
+            .filter_map(|(&id, s)| {
+                s.rotation
+                    .as_ref()
+                    .filter(|r| !s.uncertain && (r.due(rotation::now()) || r.queued().is_some()))
+                    .map(|_| id)
+            })
+            .collect();
+        for id in ids {
+            let _guard = self.operations.lock().await;
+            self.try_maintain(id).await;
+        }
+    }
+    async fn send(&self, id: i64, text: Option<&str>) -> Result<i64, String> {
+        let random_id = i64::from_le_bytes(random()?);
+        let (peer, data, next, mut staged) = {
+            let sessions = self.sessions();
+            let s = sessions.get(&id).ok_or("Unknown secret chat")?;
+            let rotation = s.outbound()?;
+            let payload = if let Some(action) = rotation.queued() {
+                if text.is_some() {
+                    return Err("Key exchange response pending".into());
+                }
+                wire::encode_key(random_id, s.received, s.sent, &action)?
+            } else {
+                wire::encode(random_id, s.received, s.sent, text)?
+            };
+            (
+                s.peer(),
+                s.encrypt(&payload)?,
+                s.sent.checked_add(2).ok_or("Sequence exhausted")?,
+                store::Record::from(s).restore()?,
+            )
+        };
+        // Persist the ready key and reserve this sequence before any network send.
+        self.sessions().get_mut(&id).ok_or("Chat closed")?.uncertain = true;
+        staged.uncertain = true;
+        if let Err(error) = self.store.save(store::Record::from(&staged)).await {
+            if let Some(s) = self.sessions().get_mut(&id) {
+                s.uncertain = false;
+            }
+            return Err(error);
+        }
+        if text.is_some() {
+            self.client
+                .invoke(&rpc::SendEncrypted {
+                    silent: false,
+                    peer,
+                    random_id,
+                    data,
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+        } else {
+            self.client
+                .invoke(&rpc::SendEncryptedService {
+                    peer,
+                    random_id,
+                    data,
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        staged.sent = next;
+        staged.uncertain = false;
+        staged
+            .rotation
+            .as_mut()
+            .ok_or("Missing rotation state")?
+            .confirmed(&mut staged.exchange)?;
+        let message = text.map(|text| SecretMessage {
+            random_id,
+            outgoing: true,
+            text: text.to_owned(),
+        });
+        let change = message.map_or(History::Unchanged, History::Append);
+        self.publish(staged, change).await?;
+        Ok(random_id)
+    }
+    pub async fn discard_chat(&self, id: i64) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        if !self.sessions().contains_key(&id) {
+            return Err("Unknown secret chat".into());
+        }
+        if !self
+            .client
+            .invoke(&rpc::DiscardEncryption {
+                delete_history: false,
+                chat_id: i32::try_from(id).map_err(|_| "Invalid chat ID")?,
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            return Err("Discard was not confirmed".into());
+        }
+        self.remove(id).await
+    }
+
+    pub(super) async fn update(&self, update: &base::Update) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        match update {
+            base::Update::UpdateEncryption(u) => match &u.chat {
+                base::EncryptedChat::EncryptedChatRequested(c) => {
+                    if !self.sessions().contains_key(&i64::from(c.id)) {
+                        let session = Session::new(
+                            c.id,
+                            c.admin_id,
+                            c.access_hash,
+                            Exchange::Requested(c.g_a.clone()),
+                        );
+                        self.store.save(store::Record::from(&session)).await?;
+                        self.sessions().insert(c.id.into(), session);
+                    }
+                }
+                base::EncryptedChat::EncryptedChat(c) => {
+                    let id = i64::from(c.id);
+                    {
+                        let mut sessions = self.sessions();
+                        let Some(s) = sessions.get_mut(&id) else {
+                            return Ok(());
+                        };
+                        let Exchange::Waiting(params, private) = &s.exchange else {
+                            return Ok(());
+                        };
+                        let key = shared(params, private, &c.g_a_or_b)?;
+                        let group = DhParams {
+                            g: params.g,
+                            p: params.p.clone(),
+                            random: vec![],
+                        };
+                        s.activate(key, c, &group)?;
+                    }
+                    self.send(id, None).await?;
+                }
+                base::EncryptedChat::EncryptedChatDiscarded(c) => {
+                    self.remove(c.id.into()).await?;
+                }
+                _ => {}
+            },
+            base::Update::UpdateNewEncryptedMessage(u) => {
+                let (id, data) = match &u.message {
+                    base::EncryptedMessage::EncryptedMessage(m) => (m.chat_id, &m.bytes),
+                    base::EncryptedMessage::EncryptedMessageService(m) => (m.chat_id, &m.bytes),
+                };
+                let id = i64::from(id);
+                let Some(staged) = self.sessions().get(&id).map(store::Record::from) else {
+                    return Ok(());
+                };
+                let mut incoming = staged.restore()?;
+                let change = incoming.receive(data)?;
+                self.publish(incoming, change).await?;
+                self.try_maintain(id).await;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn activation_requires_matching_peer_and_fingerprint() {
+        let mut session = Session::new(7, 2, 0, Exchange::Requested(vec![]));
+        let key = Zeroizing::new((0..=255u8).collect::<Vec<_>>());
+        let mut chat = types::EncryptedChat {
+            id: 7,
+            access_hash: 4,
+            date: 0,
+            admin_id: 2,
+            participant_id: 1,
+            g_a_or_b: vec![],
+            key_fingerprint: 0,
+        };
+        let params = DhParams {
+            g: 3,
+            p: vec![],
+            random: vec![],
+        };
+        assert!(session.activate(key.clone(), &chat, &params).is_err());
+        chat.key_fingerprint = key_fingerprint(&key);
+        chat.admin_id = 3;
+        assert!(session.activate(key.clone(), &chat, &params).is_err());
+        assert!(session.key().is_err());
+        chat.admin_id = 2;
+        session.activate(key, &chat, &params).unwrap();
+        assert_eq!(session.info.state, EncryptedChatState::Ready);
+        assert_eq!(session.access_hash, 4);
+    }
+
+    #[test]
+    fn authenticated_text_between_peers() {
+        let mut sender = Session::new(
+            7,
+            1,
+            0,
+            Exchange::Waiting(
+                DhParams {
+                    p: vec![],
+                    g: 3,
+                    random: vec![],
+                },
+                BigUint::from(1u8),
+            ),
+        );
+        let mut receiver = Session::new(7, 2, 0, Exchange::Requested(vec![]));
+        assert!(sender.encrypt(b"pending").is_err());
+        for s in [&mut sender, &mut receiver] {
+            s.exchange = Exchange::Ready(Zeroizing::new((0..=255u8).collect()));
+        }
+        let payload = wire::encode(42, 0, 1, Some("hello")).unwrap();
+        let mut data = sender.encrypt(&payload).unwrap();
+        for i in [0, 8, 24] {
+            data[i] ^= 1;
+            assert!(receiver.receive(&data).is_err());
+            data[i] ^= 1;
+        }
+        assert!(sender.receive(&data).is_err());
+        let change = receiver.receive(&data).unwrap();
+        receiver.apply_history(change);
+        assert_eq!(receiver.messages[0].text, "hello");
+        assert!(receiver.receive(&data).is_err());
+        receiver.record(43, true, "keep".into());
+        for (seq, words) in [
+            (3, vec![0x65614304_u32, 0x1cb5c415, 2, 42, 0, 42, 0]),
+            (5, vec![0x6719e45c]),
+        ] {
+            let mut payload = wire::encode(99, 0, seq, None).unwrap();
+            payload.truncate(payload.len() - 8);
+            payload.extend(words.into_iter().flat_map(u32::to_le_bytes));
+            let mut encrypted = sender.encrypt(&payload).unwrap();
+            encrypted[24] ^= 1;
+            assert!(receiver.receive(&encrypted).is_err());
+            assert_eq!(receiver.received, seq);
+            encrypted[24] ^= 1;
+            let change = receiver.receive(&encrypted).unwrap();
+            receiver.apply_history(change);
+            assert!(receiver.receive(&encrypted).is_err());
+            if seq == 3 {
+                assert_eq!(receiver.messages.len(), 1);
+                assert_eq!(receiver.messages[0].random_id, 43);
+            } else {
+                assert!(receiver.messages.is_empty());
+            }
+        }
+    }
+}

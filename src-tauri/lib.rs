@@ -72,6 +72,28 @@ pub fn migrations() -> Vec<Migration> {
     migrations.extend(telegram::media_store::migrations());
     migrations.extend(telegram::outbox::store::media_migrations());
     migrations.extend(telegram::media_library::migrations());
+    migrations.push(telegram::secret_chats::migration());
+    migrations.push(telegram::secret_chats::history_migration());
+    migrations.push(telegram::secret_chats::rotation_migration());
     migrations.sort_by_key(|migration| migration.version);
     migrations
+}
+
+#[cfg(test)]
+mod secret_storage_tests {
+    #[tokio::test]
+    async fn secret_sessions_are_removed_with_their_authorization() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        crate::local_data::migrations::apply(&pool).await.unwrap();
+        sqlx::raw_sql("INSERT INTO telegram_session (account_key,singleton,dc_id,test_mode,api_id,auth_key,user_id,is_bot) VALUES ('1',1,2,0,1,zeroblob(256),1,0),('2',1,2,0,1,zeroblob(256),2,0);
+            INSERT INTO secret_chat_owners(account_key,epoch) VALUES ('1',1),('2',2);
+            DELETE FROM telegram_session WHERE account_key='1';")
+            .execute(&pool).await.unwrap();
+        let remaining: Vec<String> =
+            sqlx::query_scalar("SELECT account_key FROM secret_chat_owners")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining, ["2"]);
+    }
 }

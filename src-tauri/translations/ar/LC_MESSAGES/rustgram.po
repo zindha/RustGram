@@ -1,0 +1,1468 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ar\n"
+
+msgid " (active)"
+msgstr " (نشط)"
+
+msgid " selected"
+msgstr " محدد"
+
+msgid "0s"
+msgstr "0ث"
+
+msgid "1 GB"
+msgstr "1 غيغابايت"
+
+msgid "1 year"
+msgstr "سنة واحدة"
+
+msgid "10 MB"
+msgstr "10 ميغابايت"
+
+msgid "100 MB"
+msgstr "100 ميغابايت"
+
+msgid "10s"
+msgstr "10ث"
+
+msgid "15m"
+msgstr "15د"
+
+msgid "1h"
+msgstr "1س"
+
+msgid "1m"
+msgstr "1د"
+
+msgid "30 days"
+msgstr "30 يومًا"
+
+msgid "30s"
+msgstr "30ث"
+
+msgid "32-character API hash"
+msgstr "هاش API من 32 حرفًا"
+
+msgid "5m"
+msgstr "5د"
+
+msgid "90 days"
+msgstr "90 يومًا"
+
+msgid "@username or invite link"
+msgstr "اسم مستخدم أو رابط دعوة"
+
+msgid "A passcode protects this device."
+msgstr "رمز المرور يحمي هذا الجهاز."
+
+msgid "A private desktop client built in Rust. Your messages, media, and keys stay on this machine."
+msgstr "عميل سطح مكتب خاص مكتوب بلغة Rust. تبقى رسائلك ووسائطك ومفاتيحك على هذا الجهاز."
+
+msgid "A recovery-email code is waiting for "
+msgstr "رمز البريد الاحتياطي بانتظار "
+
+msgid "API HASH"
+msgstr "هاش API"
+
+msgid "API ID"
+msgstr "معرّف API"
+
+msgid "Accent"
+msgstr "اللون المميز"
+
+msgid "Account"
+msgstr "الحساب"
+
+msgid "Accounts"
+msgstr "الحسابات"
+
+msgid "Active sessions"
+msgstr "الجلسات النشطة"
+
+msgid "Add"
+msgstr "إضافة"
+
+msgid "Add contact"
+msgstr "إضافة جهة اتصال"
+
+msgid "Add members"
+msgstr "إضافة أعضاء"
+
+msgid "Add option"
+msgstr "إضافة خيار"
+
+msgid "Admin"
+msgstr "مشرف"
+
+msgid "All"
+msgstr "الكل"
+
+msgid "All content is hidden while you share your screen. Press Ctrl+Shift+S or the button below to exit."
+msgstr "يُخفى كل المحتوى أثناء مشاركة الشاشة. اضغط Ctrl+Shift+S أو الزر أدناه للمغادرة."
+
+msgid "All packs"
+msgstr "كل الحزم"
+
+msgid "Allow downloads on metered connections"
+msgstr "السماح بالتنزيل عبر الاتصالات المقاسة"
+
+msgid "Anonymous"
+msgstr "مجهول"
+
+msgid "Answer"
+msgstr "إجابة"
+
+msgid "App icon"
+msgstr "أيقونة التطبيق"
+
+msgid "App lock"
+msgstr "قفل التطبيق"
+
+msgid "App locked"
+msgstr "التطبيق مقفل"
+
+msgid "Appearance"
+msgstr "المظهر"
+
+msgid "Apply theme link"
+msgstr "تطبيق رابط السمة"
+
+msgid "Approve"
+msgstr "موافقة"
+
+msgid "Arabic"
+msgstr "العربية"
+
+msgid "Archive"
+msgstr "أرشيف"
+
+msgid "Archived"
+msgstr "المؤرشفة"
+
+msgid "Ask a question"
+msgstr "اسأل سؤالًا"
+
+msgid "Assign"
+msgstr "تعيين"
+
+msgid "Assigned"
+msgstr "معيّن"
+
+msgid "Attach"
+msgstr "إرفاق"
+
+msgid "Audio"
+msgstr "صوت"
+
+msgid "Auto-download media"
+msgstr "تنزيل الوسائط تلقائيًا"
+
+msgid "Auto-download size limit"
+msgstr "حد حجم التنزيل التلقائي"
+
+msgid "Auto-lock:"
+msgstr "القفل التلقائي:"
+
+msgid "Auto-translate"
+msgstr "الترجمة التلقائية"
+
+msgid "Back"
+msgstr "رجوع"
+
+msgid "Backup & theme sharing"
+msgstr "النسخ الاحتياطي ومشاركة السمة"
+
+msgid "Ban"
+msgstr "حظر"
+
+msgid "Bio"
+msgstr "نبذة"
+
+msgid "Bio (max 140 characters)"
+msgstr "نبذة (140 حرف كحد أقصى)"
+
+msgid "Block"
+msgstr "حظر"
+
+msgid "Blocked"
+msgstr "المحظورون"
+
+msgid "Blocked users"
+msgstr "المستخدمون المحظورون"
+
+msgid "Bookmark"
+msgstr "إضافة للمفضلة"
+
+msgid "Bookmarked"
+msgstr "أُضيف للمفضلة"
+
+msgid "Bookmarks"
+msgstr "المفضلة"
+
+msgid "Bot commands"
+msgstr "أوامر البوت"
+
+msgid "Bots"
+msgstr "البوتات"
+
+msgid "Brighten"
+msgstr "تعديل السطوع"
+
+msgid "Broadcast"
+msgstr "بث إذاعي"
+
+msgid "Bubble shape"
+msgstr "شكل الفقاعة"
+
+msgid "Bubble style"
+msgstr "شكل الفقاعات"
+
+msgid "Cache"
+msgstr "الذاكرة المؤقتة"
+
+msgid "Cancel"
+msgstr "إلغاء"
+
+msgid "Categories appear as extra tabs above the chat list."
+msgstr "تظهر الفئات كعلامات تبويب إضافية فوق قائمة المحادثات."
+
+msgid "Change password"
+msgstr "تغيير كلمة المرور"
+
+msgid "Change photo"
+msgstr "تغيير الصورة"
+
+msgid "Channel"
+msgstr "قناة"
+
+msgid "Channel title"
+msgstr "عنوان القناة"
+
+msgid "Channels"
+msgstr "القنوات"
+
+msgid "Chat font"
+msgstr "خط الدردشة"
+
+msgid "Chat font size"
+msgstr "حجم خط الدردشة"
+
+msgid "Chat media"
+msgstr "وسائط المحادثة"
+
+msgid "Chat sorting"
+msgstr "ترتيب الدردشات"
+
+msgid "Check"
+msgstr "تحديد"
+
+msgid "Checklist"
+msgstr "قائمة مهام"
+
+msgid "Checklist title"
+msgstr "عنوان قائمة المهام"
+
+msgid "Choose a chat from the list"
+msgstr "اختر محادثة من القائمة"
+
+msgid "Clear"
+msgstr "مسح"
+
+msgid "Clear custom wallpaper"
+msgstr "مسح الخلفية المخصصة"
+
+msgid "Clear drawing"
+msgstr "مسح الرسم"
+
+msgid "Clear media cache"
+msgstr "مسح ذاكرة الوسائط المؤقتة"
+
+msgid "Close"
+msgstr "إغلاق"
+
+msgid "Close to tray"
+msgstr "الإغلاق إلى علبة النظام"
+
+msgid "Code"
+msgstr "الرمز"
+
+msgid "Commands"
+msgstr "الأوامر"
+
+msgid "Confirm email"
+msgstr "تأكيد البريد"
+
+msgid "Contact"
+msgstr "جهة اتصال"
+
+msgid "Contacts"
+msgstr "جهات الاتصال"
+
+msgid "Continue"
+msgstr "متابعة"
+
+msgid "Conversation,\nwithout the noise."
+msgstr "محادثة،\nبدون الضوضاء."
+
+msgid "Copy"
+msgstr "نسخ"
+
+msgid "Correct:"
+msgstr "الصحيح:"
+
+msgid "Create category"
+msgstr "إنشاء فئة"
+
+msgid "Create channel"
+msgstr "إنشاء قناة"
+
+msgid "Create group"
+msgstr "إنشاء مجموعة"
+
+msgid "Create invite link"
+msgstr "إنشاء رابط دعوة"
+
+msgid "Create theme link"
+msgstr "إنشاء رابط السمة"
+
+msgid "Crop & send"
+msgstr "قص وإرسال"
+
+msgid "Current password"
+msgstr "كلمة المرور الحالية"
+
+msgid "Current password to disable"
+msgstr "كلمة المرور الحالية للتعطيل"
+
+msgid "Custom"
+msgstr "مخصّص"
+
+msgid "Custom categories"
+msgstr "الفئات المخصصة"
+
+msgid "Dark"
+msgstr "داكن"
+
+msgid "Data"
+msgstr "البيانات"
+
+msgid "Decline"
+msgstr "رفض"
+
+msgid "Delete"
+msgstr "حذف"
+
+msgid "Delete contact"
+msgstr "حذف جهة الاتصال"
+
+msgid "Delete this message?"
+msgstr "حذف هذه الرسالة؟"
+
+msgid "Deleted"
+msgstr "محذوف"
+
+msgid "Deleted message"
+msgstr "رسالة محذوفة"
+
+msgid "Delivered"
+msgstr "تم التسليم"
+
+msgid "Demote"
+msgstr "تنزيل الرتبة"
+
+msgid "Deny"
+msgstr "رفض"
+
+msgid "Description"
+msgstr "الوصف"
+
+msgid "Description (optional)"
+msgstr "الوصف (اختياري)"
+
+msgid "Desktop notifications"
+msgstr "إشعارات سطح المكتب"
+
+msgid "Disable lock"
+msgstr "تعطيل القفل"
+
+msgid "Disable two-step verification"
+msgstr "تعطيل التحقق بخطوتين"
+
+msgid "Document"
+msgstr "مستند"
+
+msgid "Don't mark messages read"
+msgstr "عدم تحديد الرسائل كمقروءة"
+
+msgid "Don't read stories"
+msgstr "عدم قراءة القصص"
+
+msgid "Done"
+msgstr "تم"
+
+msgid "Downloads"
+msgstr "التنزيلات"
+
+msgid "Draw"
+msgstr "رسم"
+
+msgid "Edit"
+msgstr "تعديل"
+
+msgid "Edit group"
+msgstr "تعديل المجموعة"
+
+msgid "Edit photo"
+msgstr "تعديل الصورة"
+
+msgid "Edited"
+msgstr "معدّل"
+
+msgid "Effects"
+msgstr "التأثيرات"
+
+msgid "Email confirmation code"
+msgstr "رمز تأكيد البريد"
+
+msgid "Enable two-step verification"
+msgstr "تفعيل التحقق بخطوتين"
+
+msgid "Enabled"
+msgstr "مفعّل"
+
+msgid "End"
+msgstr "إنهاء"
+
+msgid "End call"
+msgstr "إنهاء المكالمة"
+
+msgid "End-to-end transport · SQLCipher storage · No webview"
+msgstr "نقل مشفّر · تخزين SQLCipher · بدون متصفح مدمج"
+
+msgid "English"
+msgstr "الإنجليزية"
+
+msgid "Enter your passcode to continue."
+msgstr "أدخل رمز المرور للمتابعة."
+
+msgid "Erase cached history"
+msgstr "مسح السجل المخبأ"
+
+msgid "Everyone"
+msgstr "الجميع"
+
+msgid "Exit streamer mode"
+msgstr "الخروج من وضع البث"
+
+msgid "Explanation (optional)"
+msgstr "توضيح (اختياري)"
+
+msgid "Export backup"
+msgstr "تصدير النسخة الاحتياطية"
+
+msgid "Export current chat (JSON)…"
+msgstr "تصدير المحادثة الحالية (JSON)…"
+
+msgid "Failed"
+msgstr "فشل"
+
+msgid "Fav"
+msgstr "مفضّل"
+
+msgid "Faved"
+msgstr "مفضّل"
+
+msgid "Favorite"
+msgstr "مفضّل"
+
+msgid "Favorited"
+msgstr "مفضّل"
+
+msgid "Favorites"
+msgstr "المفضلة"
+
+msgid "Files"
+msgstr "الملفات"
+
+msgid "Find"
+msgstr "بحث"
+
+msgid "First name"
+msgstr "الاسم الأول"
+
+msgid "Flip"
+msgstr "قلب"
+
+msgid "Font"
+msgstr "الخط"
+
+msgid "Font size"
+msgstr "حجم الخط"
+
+msgid "Forward"
+msgstr "إعادة توجيه"
+
+msgid "Forward to"
+msgstr "إعادة توجيه إلى"
+
+msgid "GIF"
+msgstr "صورة متحركة"
+
+msgid "GIFs"
+msgstr "صور GIF"
+
+msgid "Ghost mode"
+msgstr "وضع الشبح"
+
+msgid "Ghost: off"
+msgstr "الشبح: معطّل"
+
+msgid "Ghost: on"
+msgstr "الشبح: مفعّل"
+
+msgid "Group"
+msgstr "مجموعة"
+
+msgid "Group title"
+msgstr "عنوان المجموعة"
+
+msgid "Groups"
+msgstr "المجموعات"
+
+msgid "Hidden tabs"
+msgstr "علامات التبويب المخفية"
+
+msgid "Hide online status"
+msgstr "إخفاء حالة الاتصال"
+
+msgid "Hide read receipts"
+msgstr "إخفاء إيصالات القراءة"
+
+msgid "Hide typing status"
+msgstr "إخفاء حالة الكتابة"
+
+msgid "High contrast"
+msgstr "تباين عالٍ"
+
+msgid "Hint (optional)"
+msgstr "تلميح (اختياري)"
+
+msgid "Hint: "
+msgstr "تلميح: "
+
+msgid "History"
+msgstr "السجل"
+
+msgid "Import backup"
+msgstr "استيراد النسخة الاحتياطية"
+
+msgid "Import by phone number"
+msgstr "استيراد برقم الهاتف"
+
+msgid "Import contact"
+msgstr "استيراد جهة اتصال"
+
+msgid "In 1 hour"
+msgstr "خلال ساعة"
+
+msgid "In 3 hours"
+msgstr "خلال 3 ساعات"
+
+msgid "Inline"
+msgstr "مضمّن"
+
+msgid "Inline results"
+msgstr "نتائج مضمّنة"
+
+msgid "Interface and accent controls are in the sidebar."
+msgstr "عناصر التحكم في الواجهة واللون المميز توجد في الشريط الجانبي."
+
+msgid "Interface font"
+msgstr "خط الواجهة"
+
+msgid "Interface scale"
+msgstr "حجم الواجهة"
+
+msgid "Invite link"
+msgstr "رابط الدعوة"
+
+msgid "Join"
+msgstr "انضمام"
+
+msgid "Join a chat"
+msgstr "الانضمام إلى محادثة"
+
+msgid "Join requests"
+msgstr "طلبات الانضمام"
+
+msgid "Keep all"
+msgstr "الاحتفاظ بكل شيء"
+
+msgid "Keep deleted & edited messages"
+msgstr "الاحتفاظ بالرسائل المحذوفة والمعدّلة"
+
+msgid "Keyboard shortcuts: Ctrl+Shift+S streamer mode · Ctrl+V paste media into the composer · Enter send"
+msgstr "اختصارات: Ctrl+Shift+S وضع البث · Ctrl+V لصق وسائط في المحرر · Enter للإرسال"
+
+msgid "Language"
+msgstr "اللغة"
+
+msgid "Last name"
+msgstr "اسم العائلة"
+
+msgid "Last name (optional)"
+msgstr "اسم العائلة (اختياري)"
+
+msgid "Latitude (-90..90)"
+msgstr "خط العرض (-90..90)"
+
+msgid "Launch on Windows startup"
+msgstr "التشغيل عند بدء تشغيل ويندوز"
+
+msgid "Launch on startup"
+msgstr "التشغيل عند بدء التشغيل"
+
+msgid "Leave"
+msgstr "مغادرة"
+
+msgid "Leave group"
+msgstr "مغادرة المجموعة"
+
+msgid "Light"
+msgstr "فاتح"
+
+msgid "Link"
+msgstr "رابط"
+
+msgid "List"
+msgstr "قائمة"
+
+msgid "Live 1 hour"
+msgstr "مباشر ساعة"
+
+msgid "Live 15 min"
+msgstr "مباشر 15 دقيقة"
+
+msgid "Loading members…"
+msgstr "جارٍ تحميل الأعضاء…"
+
+msgid "Loading privacy settings…"
+msgstr "جارٍ تحميل إعدادات الخصوصية…"
+
+msgid "Loading stickers…"
+msgstr "جارٍ تحميل الملصقات…"
+
+msgid "Loading..."
+msgstr "جارٍ التحميل..."
+
+msgid "Loading…"
+msgstr "جارٍ التحميل…"
+
+msgid "Local data retention"
+msgstr "الاحتفاظ بالبيانات المحلية"
+
+msgid "Location"
+msgstr "الموقع"
+
+msgid "Lock now"
+msgstr "قفل الآن"
+
+msgid "Lock on minimize"
+msgstr "القفل عند التصغير"
+
+msgid "Log out"
+msgstr "تسجيل الخروج"
+
+msgid "Log out of this account"
+msgstr "تسجيل الخروج من هذا الحساب"
+
+msgid "Longitude (-180..180)"
+msgstr "خط الطول (-180..180)"
+
+msgid "Mark unread"
+msgstr "تحديد غير مقروء"
+
+msgid "Me"
+msgstr "أنا"
+
+msgid "Media"
+msgstr "وسائط"
+
+msgid "Media downloads"
+msgstr "تنزيلات الوسائط"
+
+msgid "Member user IDs, comma separated"
+msgstr "معرفات الأعضاء، مفصولة بفواصل"
+
+msgid "Members"
+msgstr "الأعضاء"
+
+msgid "Message"
+msgstr "رسالة"
+
+msgid "Messages"
+msgstr "الرسائل"
+
+msgid "Messages ("
+msgstr "الرسائل ("
+
+msgid "Mic"
+msgstr "ميكروفون"
+
+msgid "Mini app"
+msgstr "تطبيق مصغّر"
+
+msgid "Multiple"
+msgstr "متعدد"
+
+msgid "Mute"
+msgstr "كتم"
+
+msgid "Muted"
+msgstr "مكتوم"
+
+msgid "My contacts"
+msgstr "جهات اتصالي"
+
+msgid "My profile"
+msgstr "ملفي الشخصي"
+
+msgid "Name"
+msgstr "الاسم"
+
+msgid "New"
+msgstr "جديد"
+
+msgid "New category name"
+msgstr "اسم الفئة الجديدة"
+
+msgid "New channel"
+msgstr "قناة جديدة"
+
+msgid "New checklist"
+msgstr "قائمة مهام جديدة"
+
+msgid "New group"
+msgstr "مجموعة جديدة"
+
+msgid "New hint (optional)"
+msgstr "تلميح جديد (اختياري)"
+
+msgid "New password"
+msgstr "كلمة المرور الجديدة"
+
+msgid "New poll"
+msgstr "استطلاع جديد"
+
+msgid "New poll option:"
+msgstr "خيار جديد للاستطلاع:"
+
+msgid "New two-step password"
+msgstr "كلمة المرور الجديدة بخطوتين"
+
+msgid "Next"
+msgstr "التالي"
+
+msgid "No bookmarks yet. Use Bookmark on a message to save it here."
+msgstr "لا توجد محفوظات بعد. استخدم الإضافة للمفضلة على رسالة لحفظها هنا."
+
+msgid "No categories yet. Create one below."
+msgstr "لا توجد فئات بعد. أنشئ واحدة أدناه."
+
+msgid "No commands published by this bot."
+msgstr "لا توجد أوامر منشورة لهذا البوت."
+
+msgid "No contacts loaded yet."
+msgstr "لم تُحمل جهات الاتصال بعد."
+
+msgid "No downloads yet. Use Save on a message to download it here."
+msgstr "لا توجد تنزيلات بعد. استخدم الحفظ على رسالة لتنزيلها هنا."
+
+msgid "No gifts loaded."
+msgstr "لا توجد هدايا محملة."
+
+msgid "No matches in this chat yet"
+msgstr "لا توجد نتائج في هذه المحادثة بعد"
+
+msgid "No matching contacts"
+msgstr "لا توجد جهات اتصال مطابقة"
+
+msgid "No matching messages"
+msgstr "لا توجد رسائل مطابقة"
+
+msgid "No media in this category yet."
+msgstr "لا توجد وسائط في هذه الفئة بعد."
+
+msgid "No passcode is set."
+msgstr "لم يُعيَّن رمز مرور."
+
+msgid "No results"
+msgstr "لا نتائج"
+
+msgid "No results. Type @botname followed by a query in the composer, then search."
+msgstr "لا نتائج. اكتب @اسم_البوت متبوعًا بالاستعلام في المحرر، ثم ابحث."
+
+msgid "No sessions loaded."
+msgstr "لا توجد جلسات محملة."
+
+msgid "Nobody"
+msgstr "لا أحد"
+
+msgid "None"
+msgstr "لا شيء"
+
+msgid "Not enabled"
+msgstr "غير مفعّل"
+
+msgid "Nothing here yet — try a search."
+msgstr "لا شيء هنا بعد — جرّب بحثًا."
+
+msgid "Notification sound"
+msgstr "صوت الإشعارات"
+
+msgid "Numeric API ID"
+msgstr "معرّف API الرقمي"
+
+msgid "Off"
+msgstr "معطّل"
+
+msgid "On"
+msgstr "مفعّل"
+
+msgid "Open in browser"
+msgstr "فتح في المتصفح"
+
+msgid "Option A"
+msgstr "الخيار أ"
+
+msgid "Option B"
+msgstr "الخيار ب"
+
+msgid "Option C (optional)"
+msgstr "الخيار ج (اختياري)"
+
+msgid "Option D (optional)"
+msgstr "الخيار د (اختياري)"
+
+msgid "Option text"
+msgstr "نص الخيار"
+
+msgid "Organize"
+msgstr "تنظيم"
+
+msgid "Organize chat"
+msgstr "تنظيم المحادثة"
+
+msgid "Original"
+msgstr "الأصلي"
+
+msgid "Others can add"
+msgstr "يمكن للآخرين الإضافة"
+
+msgid "Others can mark"
+msgstr "يمكن للآخرين التحديد"
+
+msgid "Owner"
+msgstr "مالك"
+
+msgid "Passcode"
+msgstr "رمز المرور"
+
+msgid "Passcode (6+ characters)"
+msgstr "رمز المرور (6+ أحرف)"
+
+msgid "Password"
+msgstr "كلمة المرور"
+
+msgid "Paste"
+msgstr "لصق"
+
+msgid "Pause"
+msgstr "إيقاف مؤقت"
+
+msgid "Phone (+country code)"
+msgstr "الهاتف (+رمز البلد)"
+
+msgid "Phone (optional, +country...)"
+msgstr "الهاتف (اختياري، +رمز البلد...)"
+
+msgid "Phone number"
+msgstr "رقم الهاتف"
+
+msgid "Photo"
+msgstr "صورة"
+
+msgid "Photo quality"
+msgstr "جودة الصورة"
+
+msgid "Photos"
+msgstr "صور"
+
+msgid "Pin"
+msgstr "تثبيت"
+
+msgid "Pinned"
+msgstr "المثبتة"
+
+msgid "Platform"
+msgstr "المنصة"
+
+msgid "Play"
+msgstr "تشغيل"
+
+msgid "Poll"
+msgstr "استطلاع"
+
+msgid "Prev"
+msgstr "السابق"
+
+msgid "Privacy"
+msgstr "الخصوصية"
+
+msgid "Profile"
+msgstr "الملف الشخصي"
+
+msgid "Profile photo"
+msgstr "صورة الملف الشخصي"
+
+msgid "Promote"
+msgstr "ترقية"
+
+msgid "Proxy"
+msgstr "بروكسي"
+
+msgid "Proxy off"
+msgstr "بروكسي معطّل"
+
+msgid "Proxy on"
+msgstr "بروكسي مفعّل"
+
+msgid "Public username (empty = private)"
+msgstr "اسم المستخدم العام (فارغ = خاص)"
+
+msgid "Public username (optional)"
+msgstr "اسم المستخدم العام (اختياري)"
+
+msgid "QR sign-in"
+msgstr "الدخول برمز QR"
+
+msgid "Queued"
+msgstr "في الانتظار"
+
+msgid "Quiz"
+msgstr "اختبار"
+
+msgid "Read"
+msgstr "مقروء"
+
+msgid "Read checks style"
+msgstr "نمط علامات القراءة"
+
+msgid "Recent"
+msgstr "الأحدث"
+
+msgid "Recent conversations"
+msgstr "المحادثات الأخيرة"
+
+msgid "Recovery email (optional)"
+msgstr "بريد الاسترداد (اختياري)"
+
+msgid "Reduce motion"
+msgstr "تقليل الحركة"
+
+msgid "Refresh"
+msgstr "تحديث"
+
+msgid "Register tg:// links"
+msgstr "تسجيل روابط tg://"
+
+msgid "Remove"
+msgstr "إزالة"
+
+msgid "Remove photo"
+msgstr "إزالة الصورة"
+
+msgid "Reply"
+msgstr "رد"
+
+msgid "Reply to "
+msgstr "رد على "
+
+msgid "Report"
+msgstr "إبلاغ"
+
+msgid "Report spam"
+msgstr "الإبلاغ عن سبام"
+
+msgid "Required only if enabled"
+msgstr "مطلوب فقط عند التفعيل"
+
+msgid "Restore saved session"
+msgstr "استعادة الجلسة المحفوظة"
+
+msgid "Resume"
+msgstr "استئناف"
+
+msgid "Retry"
+msgstr "إعادة المحاولة"
+
+msgid "Revoke"
+msgstr "إلغاء"
+
+msgid "Rotate ⟲"
+msgstr "تدوير ↺"
+
+msgid "Rotate ⟳"
+msgstr "تدوير ↻"
+
+msgid "Rounded"
+msgstr "دائري"
+
+msgid "Save"
+msgstr "حفظ"
+
+msgid "Save description"
+msgstr "حفظ الوصف"
+
+msgid "Save profile"
+msgstr "حفظ الملف الشخصي"
+
+msgid "Save proxy"
+msgstr "حفظ البروكسي"
+
+msgid "Save title"
+msgstr "حفظ العنوان"
+
+msgid "Save username"
+msgstr "حفظ اسم المستخدم"
+
+msgid "Saved"
+msgstr "المحفوظة"
+
+msgid "Scan this code with Telegram on your phone: Settings → Devices → Link Desktop Device."
+msgstr "امسح هذا الرمز بتطبيق تيليجرام على هاتفك: الإعدادات ← الأجهزة ← ربط جهاز سطح المكتب."
+
+msgid "Schedule"
+msgstr "جدولة"
+
+msgid "Search"
+msgstr "بحث"
+
+msgid "Search contacts"
+msgstr "البحث في جهات الاتصال"
+
+msgid "Search in this chat"
+msgstr "البحث في هذه المحادثة"
+
+msgid "Search messages"
+msgstr "البحث في الرسائل"
+
+msgid "Search results"
+msgstr "نتائج البحث"
+
+msgid "Search stickers and GIFs"
+msgstr "البحث عن ملصقات وصور GIF"
+
+msgid "Select"
+msgstr "تحديد"
+
+msgid "Select a chat to start"
+msgstr "اختر محادثة للبدء"
+
+msgid "Select a conversation"
+msgstr "اختر محادثة"
+
+msgid "Select msgs"
+msgstr "تحديد رسائل"
+
+msgid "Send"
+msgstr "إرسال"
+
+msgid "Send a gift"
+msgstr "إرسال هدية"
+
+msgid "Send checklist"
+msgstr "إرسال قائمة المهام"
+
+msgid "Send code"
+msgstr "إرسال الرمز"
+
+msgid "Send location"
+msgstr "إرسال الموقع"
+
+msgid "Send message"
+msgstr "إرسال رسالة"
+
+msgid "Send poll"
+msgstr "إرسال الاستطلاع"
+
+msgid "Send reply"
+msgstr "إرسال الرد"
+
+msgid "Sending"
+msgstr "جارٍ الإرسال"
+
+msgid "Sending…"
+msgstr "جارٍ الإرسال…"
+
+msgid "Sent"
+msgstr "أُرسل"
+
+msgid "Sessions"
+msgstr "الجلسات"
+
+msgid "Set passcode"
+msgstr "تعيين رمز المرور"
+
+msgid "Set wallpaper"
+msgstr "تحديد الخلفية"
+
+msgid "Settings"
+msgstr "الإعدادات"
+
+msgid "Share my phone number"
+msgstr "مشاركة رقمي"
+
+msgid "Share screen"
+msgstr "مشاركة الشاشة"
+
+msgid "Show chat counter"
+msgstr "إظهار عداد المحادثات"
+
+msgid "Sidebar density"
+msgstr "كثافة الشريط الجانبي"
+
+msgid "Sign in"
+msgstr "تسجيل الدخول"
+
+msgid "Sign in with QR code"
+msgstr "تسجيل الدخول برمز QR"
+
+msgid "Silent"
+msgstr "صامت"
+
+msgid "Slow mode"
+msgstr "الوضع البطيء"
+
+msgid "Sold out"
+msgstr "نفد المخزون"
+
+msgid "Sound"
+msgstr "صوت"
+
+msgid "Square"
+msgstr "مربع"
+
+msgid "Square crop"
+msgstr "قص مربع"
+
+msgid "Start"
+msgstr "بدء"
+
+msgid "Static"
+msgstr "ثابت"
+
+msgid "Sticker"
+msgstr "ملصق"
+
+msgid "Stickers"
+msgstr "الملصقات"
+
+msgid "Stickers & GIFs"
+msgstr "الملصقات وصور GIF"
+
+msgid "Stop"
+msgstr "إيقاف"
+
+msgid "Stop & send"
+msgstr "إيقاف وإرسال"
+
+msgid "Stop poll"
+msgstr "إيقاف الاستطلاع"
+
+msgid "Stop share"
+msgstr "إيقاف المشاركة"
+
+msgid "Stop translating"
+msgstr "إيقاف الترجمة"
+
+msgid "Storage"
+msgstr "التخزين"
+
+msgid "Streamer"
+msgstr "وضع البث"
+
+msgid "Streamer mode"
+msgstr "وضع البث"
+
+msgid "Submit code"
+msgstr "إرسال الرمز"
+
+msgid "Submit password"
+msgstr "إرسال كلمة المرور"
+
+msgid "Supergroup"
+msgstr "مجموعة فائقة"
+
+msgid "Switch"
+msgstr "تبديل"
+
+msgid "System"
+msgstr "النظام"
+
+msgid "Tap again to erase cached history"
+msgstr "انقر مرة أخرى لمسح السجل المخبأ"
+
+msgid "Tap again to unlock ★ "
+msgstr "انقر مرة أخرى للفتح ★ "
+
+msgid "Tap again to unlock ⭐ "
+msgstr "انقر مرة أخرى للفتح ⭐ "
+
+msgid "Tasks separated by ;"
+msgstr "المهام مفصولة بـ ;"
+
+msgid "Telegram code"
+msgstr "رمز تيليجرام"
+
+msgid "Telegram user ID"
+msgstr "معرّف مستخدم تيليجرام"
+
+msgid "Terminate"
+msgstr "إنهاء"
+
+msgid "Terminate all other sessions"
+msgstr "إنهاء كل الجلسات الأخرى"
+
+msgid "Theme"
+msgstr "السمة"
+
+msgid "Theme link"
+msgstr "رابط السمة"
+
+msgid "Title"
+msgstr "العنوان"
+
+msgid "Today"
+msgstr "اليوم"
+
+msgid "Tomorrow 09:00"
+msgstr "غدًا 09:00"
+
+msgid "Transcribe"
+msgstr "نقل صوتي"
+
+msgid "Translate"
+msgstr "ترجمة"
+
+msgid "Translated: "
+msgstr "مترجم: "
+
+msgid "Tray icon"
+msgstr "أيقونة شريط المهام"
+
+msgid "Trim video"
+msgstr "قص الفيديو"
+
+msgid "Two-step password"
+msgstr "كلمة المرور بخطوتين"
+
+msgid "Two-step verification"
+msgstr "التحقق بخطوتين"
+
+msgid "Type to search"
+msgstr "اكتب للبحث"
+
+msgid "Typing..."
+msgstr "يكتب..."
+
+msgid "Unarchive"
+msgstr "إلغاء الأرشفة"
+
+msgid "Unban"
+msgstr "إلغاء الحظر"
+
+msgid "Unblock"
+msgstr "إلغاء الحظر"
+
+msgid "Unlock"
+msgstr "فتح القفل"
+
+msgid "Unlock ⭐ "
+msgstr "فتح ⭐ "
+
+msgid "Unmute"
+msgstr "إلغاء الكتم"
+
+msgid "Unpin"
+msgstr "إلغاء التثبيت"
+
+msgid "Unread"
+msgstr "غير المقروءة"
+
+msgid "Unread first"
+msgstr "غير المقروء أولًا"
+
+msgid "User IDs, comma separated"
+msgstr "معرفات المستخدمين، مفصولة بفواصل"
+
+msgid "Username"
+msgstr "اسم المستخدم"
+
+msgid "Users"
+msgstr "المستخدمون"
+
+msgid "Verification"
+msgstr "التحقق"
+
+msgid "Video"
+msgstr "فيديو"
+
+msgid "Video call"
+msgstr "مكالمة فيديو"
+
+msgid "Video quality"
+msgstr "جودة الفيديو"
+
+msgid "Videos"
+msgstr "فيديوهات"
+
+msgid "Voice"
+msgstr "صوت"
+
+msgid "Voice call"
+msgstr "مكالمة صوتية"
+
+msgid "Voice message"
+msgstr "رسالة صوتية"
+
+msgid "Vote"
+msgstr "تصويت"
+
+msgid "Waiting for video…"
+msgstr "بانتظار الفيديو…"
+
+msgid "Wallpaper"
+msgstr "الخلفية"
+
+msgid "Welcome back"
+msgstr "مرحبًا بعودتك"
+
+msgid "Welcome messages"
+msgstr "رسائل الترحيب"
+
+msgid "When online"
+msgstr "عند الاتصال"
+
+msgid "Who can see me"
+msgstr "من يمكنه رؤيتي"
+
+msgid "Working..."
+msgstr "جارٍ العمل..."
+
+msgid "Write a message"
+msgstr "اكتب رسالة"
+
+msgid "Yesterday"
+msgstr "أمس"
+
+msgid "You"
+msgstr "أنت"
+
+msgid "Your messages are decrypted locally and never touch a browser engine."
+msgstr "رسائلك تُفك تشفيرها محليًا ولا تمر عبر أي محرك متصفح."
+
+msgid "code"
+msgstr "رمز"
+
+msgid "link"
+msgstr "رابط"
+
+msgid "offline"
+msgstr "غير متصل"
+
+msgid "online"
+msgstr "متصل"
+
+msgid "s"
+msgstr "ث"
+
+msgid "socks5 / HTTP / MTProto proxy link"
+msgstr "رابط بروكسي socks5 / HTTP / MTProto"
+
+msgid "typing"
+msgstr "يكتب"
+
+msgid "·"
+msgstr " · "
+
+msgid "→"
+msgstr "←"
+
+msgid "● Recording "
+msgstr "● تسجيل "
+
+msgid "📍 Location"
+msgstr "📍 الموقع"
+
+msgid "Loading older messages..."
+msgstr "جارٍ تحميل الرسائل الأقدم..."
+
+msgid "Load older messages / retry"
+msgstr "تحميل الرسائل الأقدم / إعادة المحاولة"
+
+msgid "Options"
+msgstr "خيارات"
+
+msgid "Secret chats"
+msgstr "المحادثات السرية"
+
+msgid "Start secret chat"
+msgstr "بدء محادثة سرية"
+
+msgid "This older chat is read-only. Start a new secret chat from the private conversation to send messages with key rotation."
+msgstr "هذه المحادثة القديمة للقراءة فقط. ابدأ محادثة سرية جديدة من المحادثة الخاصة لإرسال الرسائل مع التدوير التلقائي للمفاتيح."
+
+msgid "Experimental · RustGram saves keys and the last 128 text messages per chat in encrypted storage on this device. Drafts stay in memory. Signing out clears saved chats. Use only for testing."
+msgstr "ميزة تجريبية · يحفظ RustGram المفاتيح وآخر 128 رسالة نصية لكل محادثة في تخزين مشفّر على هذا الجهاز. تبقى المسودات في الذاكرة. تُحذف المحادثات المحفوظة عند تسجيل الخروج. استخدمها للاختبار فقط."
+
+msgid "No secret chats. Open a private conversation and select the lock beside the call buttons to start one."
+msgstr "لا توجد محادثات سرية. افتح محادثة خاصة واضغط على القفل بجوار أزرار الاتصال لبدء محادثة سرية."
+
+msgid "Open chat"
+msgstr "فتح المحادثة"
+
+msgid "Incoming request"
+msgstr "طلب وارد"
+
+msgid "Waiting for acceptance"
+msgstr "بانتظار القبول"
+
+msgid "Accept this secret chat request?"
+msgstr "هل تقبل طلب المحادثة السرية؟"
+
+msgid "Waiting for the other person to accept."
+msgstr "بانتظار قبول الطرف الآخر."
+
+msgid "Start a separate, text-only secret chat with this person?"
+msgstr "هل تريد بدء محادثة سرية منفصلة للرسائل النصية فقط مع هذا الشخص؟"
+
+msgid "No messages yet"
+msgstr "لا توجد رسائل بعد"
+
+msgid "Secret message"
+msgstr "رسالة سرية"
+
+msgid "All chats"
+msgstr "كل المحادثات"
+
+msgid "Confirm end"
+msgstr "تأكيد الإنهاء"
+
+msgid "End chat"
+msgstr "إنهاء المحادثة"
+
+msgid "Accept"
+msgstr "قبول"

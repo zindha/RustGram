@@ -1,7 +1,13 @@
 fn main() {
     // Slint 1.19 is pinned in Cargo.toml; the styled-text type and the StyledText
     // element (used for native, webview-free message formatting) require it.
-    let config = slint_build::CompilerConfiguration::new().with_edition((1, 19));
+    // @tr() strings live in translations/ar/LC_MESSAGES/rustgram.po. Keeping the
+    // Arabic catalog out of Slint functions avoids inlining a ~470-branch lookup
+    // into every call site, which pushed the build script past 5 GB of RAM.
+    let config = slint_build::CompilerConfiguration::new()
+        .with_edition((1, 19))
+        .with_bundled_translations("translations")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config)
         .expect("Failed to compile the RustGram interface");
     #[cfg(target_os = "windows")]

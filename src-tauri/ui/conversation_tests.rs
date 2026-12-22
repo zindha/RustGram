@@ -1,5 +1,5 @@
-use super::*;
-use rustgram::telegram::cache::PageSource;
+use crate::app::*;
+use rustgram::telegram::cache::{ConversationMessage, MessagePage, PageSource};
 
 fn message(id: i32, revision: i64) -> ConversationMessage {
     ConversationMessage {

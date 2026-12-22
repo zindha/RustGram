@@ -13,6 +13,9 @@ pub mod outbox;
 pub mod polls;
 pub mod privacy;
 pub mod search;
+pub mod secret_chats;
+pub mod secret_crypto;
+mod secret_wire;
 pub mod security;
 pub mod social;
 pub mod stories;
@@ -226,6 +229,7 @@ pub struct TelegramState {
     outbox: outbox::OutboxStore,
     downloads: Arc<downloads::DownloadManager>,
     calls: calls::CallManager,
+    secret_chats: StdMutex<HashMap<String, secret_chats::SecretChatManager>>,
     accounts: StdRwLock<HashMap<String, Arc<AccountRuntime>>>,
     active_account: RwLock<Option<String>>,
     login: Mutex<Option<LoginFlow>>,
@@ -255,6 +259,7 @@ impl TelegramState {
             outbox: outbox::OutboxStore::new(pool.clone()),
             downloads: Arc::new(downloads::DownloadManager::new(pool)),
             calls: calls::CallManager::default(),
+            secret_chats: StdMutex::new(HashMap::new()),
             accounts: StdRwLock::new(HashMap::new()),
             active_account: RwLock::new(None),
             login: Mutex::new(None),
@@ -492,6 +497,10 @@ impl TelegramState {
         };
         if let Some(previous) = replaced {
             previous.stop();
+            self.secret_chats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&account);
         }
         if let Err(error) = self.start_runtime(&account, app).await {
             eprintln!("[telegram] account worker startup: {error}");
@@ -782,6 +791,10 @@ impl TelegramState {
         let _ = self.end_call(account).await;
         runtime.stop();
         self.calls.remove(account);
+        self.secret_chats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(account);
         match tokio::time::timeout(std::time::Duration::from_secs(15), client.log_out()).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => return Err(map_error(&error)),
@@ -851,6 +864,10 @@ impl TelegramState {
 
     pub(super) fn stop_account(&self, account: &str) {
         self.calls.remove(account);
+        self.secret_chats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(account);
         if let Some(runtime) = self
             .accounts
             .read()
@@ -895,6 +912,68 @@ impl TelegramState {
 
     async fn operation_error(&self, error: &Error) -> ApiError {
         map_error(error)
+    }
+
+    pub fn secret_chat(&self, account: &str) -> Option<secret_chats::SecretChatManager> {
+        self.secret_chats
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(account)
+            .cloned()
+    }
+
+    pub async fn request_secret_chat(
+        &self,
+        account: &str,
+        user_id: i64,
+        _app: &native_host::AppHandle,
+    ) -> Result<(secret_chats::SecretChat, i32), String> {
+        let manager = self
+            .secret_chat(account)
+            .ok_or_else(|| "Secret chat manager not initialized".to_owned())?;
+        manager.request_chat(user_id).await
+    }
+
+    pub async fn accept_secret_chat(
+        &self,
+        account: &str,
+        chat_id: i64,
+    ) -> Result<secret_chats::SecretChat, String> {
+        let manager = self
+            .secret_chat(account)
+            .ok_or_else(|| "Secret chat manager not initialized".to_owned())?;
+        manager.accept_chat(chat_id).await
+    }
+
+    pub async fn send_secret_message(
+        &self,
+        account: &str,
+        chat_id: i64,
+        text: &str,
+    ) -> Result<i64, String> {
+        self.secret_chat(account)
+            .ok_or("Secret chat manager not initialized")?
+            .send_message(chat_id, text)
+            .await
+    }
+
+    pub fn secret_messages(&self, account: &str, chat_id: i64) -> Vec<secret_chats::SecretMessage> {
+        self.secret_chat(account)
+            .map(|manager| manager.messages(chat_id))
+            .unwrap_or_default()
+    }
+
+    pub fn list_secret_chats(&self, account: &str) -> Vec<secret_chats::SecretChat> {
+        self.secret_chat(account)
+            .map(|manager| manager.list_chats())
+            .unwrap_or_default()
+    }
+
+    pub async fn discard_secret_chat(&self, account: &str, chat_id: i64) -> Result<(), String> {
+        let manager = self
+            .secret_chat(account)
+            .ok_or_else(|| "Secret chat manager not initialized".to_owned())?;
+        manager.discard_chat(chat_id).await
     }
 }
 

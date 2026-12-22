@@ -355,12 +355,48 @@ async fn supervise(state: Arc<TelegramState>, context: Arc<Context>, bridge: Arc
         }
     };
     bridge.attach(&client, &context.signals);
+    if state.secret_chat(&context.account_id).is_none() {
+        match super::secret_chats::SecretChatManager::restore(
+            client.clone(),
+            &state.local_pool,
+            &context.account_id,
+        )
+        .await
+        {
+            Ok(manager) => {
+                let mut managers = state.secret_chats.lock().unwrap_or_else(|e| e.into_inner());
+                if context.active.load(Ordering::Acquire) {
+                    managers.insert(context.account_id.clone(), manager);
+                }
+            }
+            Err(_) => {
+                eprintln!("[telegram] Secret chats unavailable: could not restore local state")
+            }
+        }
+    }
     register_handlers(&client, &context);
     state
         .calls
         .ensure_listener(&state, &context.account_id, &client);
 
-    let run = client.run();
+    // Keep maintenance in the supervisor future so it stops on teardown and
+    // never blocks polling the SDK while a service RPC awaits its reply.
+    let maintenance = async {
+        loop {
+            if context.active.load(Ordering::Acquire) && client.is_connected() {
+                if let Some(manager) = state.secret_chat(&context.account_id) {
+                    manager.maintain_keys().await;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    };
+    let run = async {
+        tokio::select! {
+            result=client.run()=>result,
+            ()=maintenance=>unreachable!("maintenance is scoped to the client loop"),
+        }
+    };
     tokio::pin!(run);
     // Initial reconciliation is required even though on_connect does not fire
     // for a client's first connection. Never spawn or poll a second SDK run.
@@ -470,8 +506,30 @@ fn register_handlers(client: &Client, context: &Arc<Context>) {
         client
             .on_raw_update(move |_, update| {
                 let context = weak.upgrade();
+                let secret = matches!(
+                    update.raw(),
+                    vaegram::raw::base::Update::UpdateEncryption(_)
+                        | vaegram::raw::base::Update::UpdateNewEncryptedMessage(_)
+                );
                 let acknowledgement = super::outbox::transport::acknowledge_update(update.raw());
                 async move {
+                    if secret {
+                        if let Some(context) = context
+                            .as_ref()
+                            .filter(|c| c.active.load(Ordering::Acquire))
+                        {
+                            if let Some(manager) = context
+                                .state
+                                .upgrade()
+                                .and_then(|s| s.secret_chat(&context.account_id))
+                            {
+                                if manager.update(update.raw()).await.is_err() {
+                                    eprintln!("[telegram] Could not apply secret chat update");
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
                     if let (Some(context), Some((random_id, message_id))) = (
                         context.filter(|context| context.active.load(Ordering::Acquire)),
                         acknowledgement,

@@ -19,7 +19,7 @@ opt-level = 2
 
 [[bin]]
 name = "rustgram"
-path = "main.rs"
+path = "ui/mod.rs"
 
 [lib]
 name = "rustgram"
@@ -55,6 +55,12 @@ notify-rust = "4"
 cpal = "0.15"
 imageproc = "0.25"
 wry = "0.53"
+# Secret chat crypto: DH key exchange (modular exponentiation), AES-IGE
+# encryption, and SHA-256 for key derivation.
+num-bigint = "0.4"
+num-traits = "0.2"
+aes = "0.8"
+sha1 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_DataExchange", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_LibraryLoader"] }
