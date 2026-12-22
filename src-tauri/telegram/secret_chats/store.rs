@@ -456,7 +456,7 @@ impl Store {
             return Err(INVALID.into());
         }
         match change {
-            History::Unchanged | History::Timer(_) => (),
+            History::Unchanged | History::Timer(_) | History::Resend(_) => (),
             History::Append(m) if m.ttl != 0 => (),
             History::Append(m) => {
                 if r.uncertain && m.outgoing {

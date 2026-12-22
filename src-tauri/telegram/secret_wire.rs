@@ -16,6 +16,41 @@ const COMMIT: u32 = 0xec2e0b9b;
 const ABORT: u32 = 0xdd05ec6b;
 const NOOP: u32 = 0xa82fdd63;
 const SET_TTL: u32 = 0xa1733aec;
+const RESEND: u32 = 0x511110b0;
+
+/// Telegram uses inclusive wire sequence numbers, two apart for each sender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Resend {
+    pub start: i32,
+    pub end: i32,
+}
+
+impl Resend {
+    fn checked(start: i32, end: i32, next: i32) -> Result<Self, String> {
+        if start < 0 || start > end || end >= next || start % 2 != next % 2 || end % 2 != next % 2 {
+            return Err("Invalid secret resend range".into());
+        }
+        Ok(Self { start, end })
+    }
+}
+
+/// Request the gap before the first queued message, excluding that message.
+pub(super) fn encode_resend(
+    id: i64,
+    received: i32,
+    sent: i32,
+    queued: i32,
+) -> Result<Vec<u8>, String> {
+    let end = queued.checked_sub(2).ok_or("Invalid secret resend range")?;
+    let range = Resend::checked(received, end, queued)?;
+    let mut out = header(received, sent)?;
+    out.extend(SERVICE.to_le_bytes());
+    out.extend(id.to_le_bytes());
+    out.extend(RESEND.to_le_bytes());
+    out.extend(range.start.to_le_bytes());
+    out.extend(range.end.to_le_bytes());
+    Ok(out)
+}
 pub(super) const MAX_TTL: i32 = 365 * 86400;
 
 pub(super) fn encode_timer(id: i64, ack: i32, seq: i32, ttl: i32) -> Result<Vec<u8>, String> {
@@ -227,6 +262,14 @@ pub(super) fn decode(
             ))
         }
         SERVICE => match u32::from_le_bytes(take(&mut input)?) {
+            RESEND => {
+                let start = int(&mut input)?;
+                let end = int(&mut input)?;
+                if !input.is_empty() {
+                    return Err("Unexpected secret resend data".into());
+                }
+                History::Resend(Resend::checked(start, end, sent)?)
+            }
             SET_TTL => {
                 let ttl = int(&mut input)?;
                 if !input.is_empty() || !(0..=MAX_TTL).contains(&ttl) {
@@ -263,6 +306,54 @@ pub(super) fn decode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn truncated_resend_is_rejected() {
+        let mut data = encode(42, 0, 1, None).unwrap();
+        let n = data.len();
+        data[n - 8..n - 4].copy_from_slice(&0x511110b0u32.to_le_bytes());
+        assert!(decode(&data, 1, 4, 0).is_err());
+    }
+
+    #[test]
+    fn resend_checks_both_sequence_parities_and_inclusive_bounds() {
+        for parity in [0i32, 1] {
+            let seq = 1 - parity;
+            let sent = parity + 6;
+            let packet = |start: i32, end: i32| {
+                let mut data = encode(42, parity, seq, None).unwrap();
+                data.truncate(data.len() - 8);
+                data.extend(0x511110b0u32.to_le_bytes());
+                data.extend(start.to_le_bytes());
+                data.extend(end.to_le_bytes());
+                data
+            };
+            for (start, end) in [
+                (parity - 2, parity),
+                (parity + 2, parity),
+                (parity, sent),
+                (parity + 1, parity + 2),
+                (parity, parity + 1),
+                (parity, i32::MAX),
+            ] {
+                assert!(decode(&packet(start, end), seq, sent, parity).is_err());
+            }
+            let mut extra = packet(parity, parity);
+            extra.extend([0; 4]);
+            assert!(decode(&extra, seq, sent, parity).is_err());
+            for queued in [parity + 2, parity + 4] {
+                let data = encode_resend(42, parity, seq, queued).unwrap();
+                assert_eq!(
+                    &data[data.len() - 12..],
+                    &packet(parity, queued - 2)[data.len() - 12..]
+                );
+                assert!(matches!(decode(&data,seq,sent,parity).unwrap(),
+                    (ack,History::Resend(Resend{start,end}),None) if ack==parity && start==parity && end==queued-2));
+            }
+            for queued in [i32::MIN, parity, parity + 1, parity + 3] {
+                assert!(encode_resend(42, parity, seq, queued).is_err());
+            }
+        }
+    }
     #[test]
     fn timed_text_is_delivered_to_the_memory_history() {
         let mut data = encode(42, 0, 1, Some("temporary")).unwrap();

@@ -48,6 +48,7 @@ pub struct SecretMessage {
 }
 
 pub(super) enum History {
+    Resend(wire::Resend),
     Timer(i32),
     Unchanged,
     Append(SecretMessage),
@@ -251,7 +252,7 @@ impl Session {
 
     fn apply_history(&mut self, change: History) {
         match change {
-            History::Unchanged | History::Timer(_) => (),
+            History::Unchanged | History::Timer(_) | History::Resend(_) => (),
             History::Append(m) => self.record(m),
             History::Delete(ids) => self.messages.retain(|m| !ids.contains(&m.random_id)),
             History::Clear => self.messages.clear(),
