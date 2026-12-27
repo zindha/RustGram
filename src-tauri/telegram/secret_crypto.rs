@@ -197,6 +197,65 @@ pub fn derive_message_keys(
     }
 }
 
+/// Streaming AES-256-IGE state. The IV seeds the previous ciphertext and
+/// previous plaintext, in order, and the chaining state carries across calls.
+pub(crate) struct IgeStream {
+    cipher: Aes256,
+    prev_plain: [u8; 16],
+    prev_cipher: [u8; 16],
+    encrypt: bool,
+}
+
+impl IgeStream {
+    pub(crate) fn new(key: &[u8; 32], iv: &[u8; 32], encrypt: bool) -> Self {
+        let mut prev_plain = [0; 16];
+        let mut prev_cipher = [0; 16];
+        prev_cipher.copy_from_slice(&iv[..16]);
+        prev_plain.copy_from_slice(&iv[16..]);
+        Self {
+            cipher: Aes256::new_from_slice(key).expect("Secret key is AES-256 sized"),
+            prev_plain,
+            prev_cipher,
+            encrypt,
+        }
+    }
+
+    /// Transform one 16-byte-aligned slice, carrying chaining state forward.
+    pub(crate) fn apply(&mut self, data: &mut [u8]) {
+        debug_assert!(data.len() % 16 == 0);
+        for chunk in data.chunks_exact_mut(16) {
+            if self.encrypt {
+                let mut block = [0u8; 16];
+                for i in 0..16 {
+                    block[i] = chunk[i] ^ self.prev_cipher[i];
+                }
+                let mut encrypted: Block = block.into();
+                self.cipher.encrypt_block(&mut encrypted);
+                for i in 0..16 {
+                    encrypted[i] ^= self.prev_plain[i];
+                }
+                self.prev_plain.copy_from_slice(chunk);
+                self.prev_cipher.copy_from_slice(&encrypted);
+                chunk.copy_from_slice(&encrypted);
+            } else {
+                let mut block = [0u8; 16];
+                for i in 0..16 {
+                    block[i] = chunk[i] ^ self.prev_plain[i];
+                }
+                let mut decrypted: Block = block.into();
+                self.cipher.decrypt_block(&mut decrypted);
+                let mut plain = [0u8; 16];
+                for i in 0..16 {
+                    plain[i] = decrypted[i] ^ self.prev_cipher[i];
+                }
+                self.prev_plain = plain;
+                self.prev_cipher.copy_from_slice(chunk);
+                chunk.copy_from_slice(&plain);
+            }
+        }
+    }
+}
+
 /// AES-256-IGE encryption.
 ///
 /// The IV seeds the previous ciphertext and previous plaintext, in order.
@@ -353,6 +412,25 @@ mod tests {
         let iv = [0u8; 32];
         assert!(aes_ige_encrypt(b"not 16 bytes", &key, &iv).is_err());
         assert!(aes_ige_decrypt(b"not 16 bytes", &key, &iv).is_err());
+    }
+    #[test]
+    fn ige_stream_matches_whole_buffer_transform() {
+        let key = [0x55u8; 32];
+        let iv = [0x66u8; 32];
+        let plaintext: Vec<u8> = (0..96u8).collect();
+        let whole = aes_ige_encrypt(&plaintext, &key, &iv).unwrap();
+        let mut streamed = plaintext.clone();
+        let mut cipher = IgeStream::new(&key, &iv, true);
+        for chunk in streamed.chunks_exact_mut(32) {
+            cipher.apply(chunk);
+        }
+        assert_eq!(streamed, whole);
+        let mut restored = whole.clone();
+        let mut decipher = IgeStream::new(&key, &iv, false);
+        for chunk in restored.chunks_exact_mut(48) {
+            decipher.apply(chunk);
+        }
+        assert_eq!(restored, plaintext);
     }
 
     #[test]

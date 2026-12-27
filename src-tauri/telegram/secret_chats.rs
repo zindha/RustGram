@@ -13,9 +13,16 @@ use vaegram::{
 };
 use zeroize::Zeroizing;
 
+pub(super) mod files;
+mod files_read;
+mod previews;
+mod recovery;
 mod rotation;
 mod store;
 mod timers;
+pub use files::MAX_SIZE;
+#[cfg(test)]
+pub(crate) use previews::decode_preview_bytes;
 use rotation::Rotation;
 pub(crate) use store::{history_migration, migration, rotation_migration, timer_migration};
 
@@ -35,16 +42,27 @@ pub struct SecretChat {
     pub originator: bool,
     pub read_only: bool,
     pub ttl: i32,
+    /// Last 8 bytes of SHA-1 over the shared key; 0 while the chat is pending.
+    pub key_fingerprint: i64,
 }
 
 #[derive(Clone)]
 pub struct SecretMessage {
+    pub(super) file: Option<Arc<files::Document>>,
+    pub unavailable: bool,
     pub random_id: i64,
     pub outgoing: bool,
     pub text: String,
     pub ttl: i32,
     date: i32,
     deadline: Option<std::time::Instant>,
+}
+
+/// True when the message references a decryptable attachment.
+impl SecretMessage {
+    pub fn has_file(&self) -> bool {
+        self.file.is_some() && !self.unavailable
+    }
 }
 
 pub(super) enum History {
@@ -54,9 +72,15 @@ pub(super) enum History {
     Append(SecretMessage),
     Delete(std::collections::HashSet<i64>),
     Clear,
+    Screenshot,
 }
 
 enum Outgoing<'a> {
+    File(&'a files::Document, &'a base::InputEncryptedFile),
+    Delete(i64),
+    Clear,
+    Gap(i32),
+    Screenshot,
     Service,
     Timer(i32),
     Text(&'a str),
@@ -80,6 +104,10 @@ struct Session {
     uncertain: bool,
     messages: VecDeque<SecretMessage>,
     pending_read: i32,
+    retained: VecDeque<recovery::Envelope>,
+    waiting: recovery::Waiting,
+    // Transient service notices, e.g. the peer took a screenshot. Never persisted.
+    notices: VecDeque<String>,
 }
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
@@ -128,6 +156,7 @@ impl Session {
             originator,
             read_only: false,
             ttl: 0,
+            key_fingerprint: 0,
         };
         Self {
             info,
@@ -140,6 +169,9 @@ impl Session {
             uncertain: false,
             messages: VecDeque::new(),
             pending_read: 0,
+            retained: VecDeque::new(),
+            waiting: recovery::Waiting::default(),
+            notices: VecDeque::new(),
         }
     }
     fn peer(&self) -> base::InputEncryptedChat {
@@ -169,6 +201,7 @@ impl Session {
         self.access_hash = chat.access_hash;
         self.exchange = Exchange::Ready(key);
         self.info.state = EncryptedChatState::Ready;
+        self.info.key_fingerprint = chat.key_fingerprint;
         Ok(())
     }
     fn key(&self) -> Result<&[u8], String> {
@@ -208,7 +241,7 @@ impl Session {
         data.extend(aes_ige_encrypt(&raw, &keys.aes_key, &keys.aes_iv)?);
         Ok(data)
     }
-    fn receive(&mut self, data: &[u8]) -> Result<History, String> {
+    fn authenticate(&self, data: &[u8]) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
         if !(40..=1048576).contains(&data.len()) {
             return Err("Invalid encrypted envelope".into());
         }
@@ -227,7 +260,7 @@ impl Session {
         msg.copy_from_slice(&data[8..24]);
         let direction = self.direction(false);
         let (aes, iv) = derive_aes_from_msg_key(key, &msg, direction);
-        let raw = aes_ige_decrypt(&data[24..], &aes, &iv)?;
+        let mut raw = Zeroizing::new(aes_ige_decrypt(&data[24..], &aes, &iv)?);
         if !bool::from(compute_msg_key(key, &raw, direction).ct_eq(&msg)) {
             return Err("Secret message authentication failed".into());
         }
@@ -237,8 +270,18 @@ impl Session {
         if len % 4 != 0 || !(12..=1024).contains(&(raw.len() - 4).saturating_sub(len)) {
             return Err("Invalid secret message padding".into());
         }
-        let (ack, change, action) =
-            wire::decode(&raw[4..4 + len], self.received, self.sent, self.ack)?;
+        raw.truncate(4 + len);
+        Ok((raw, alternate))
+    }
+
+    #[cfg(test)]
+    fn receive(&mut self, data: &[u8]) -> Result<History, String> {
+        let (raw, alternate) = self.authenticate(data)?;
+        self.accept_payload(&raw[4..], alternate)
+    }
+
+    fn accept_payload(&mut self, payload: &[u8], alternate: bool) -> Result<History, String> {
+        let (ack, change, action) = wire::decode(payload, self.received, self.sent, self.ack)?;
         if let Some(rotation) = &mut self.rotation {
             rotation.incoming(&mut self.exchange, alternate, action)?;
         }
@@ -251,8 +294,15 @@ impl Session {
     }
 
     fn apply_history(&mut self, change: History) {
+        self.prune_retained(&change);
         match change {
             History::Unchanged | History::Timer(_) | History::Resend(_) => (),
+            History::Screenshot => {
+                self.notices.push_back("Took a screenshot".into());
+                if self.notices.len() > 8 {
+                    self.notices.pop_front();
+                }
+            }
             History::Append(m) => self.record(m),
             History::Delete(ids) => self.messages.retain(|m| !ids.contains(&m.random_id)),
             History::Clear => self.messages.clear(),
@@ -260,7 +310,11 @@ impl Session {
     }
     fn record(&mut self, message: SecretMessage) {
         if self.messages.len() == 256 {
-            self.messages.pop_front();
+            if let Some(old) = self.messages.pop_front() {
+                if old.outgoing && old.ttl > 0 {
+                    self.forget_text(old.random_id);
+                }
+            }
         }
         self.messages.push_back(message);
     }
@@ -273,6 +327,8 @@ pub struct SecretChatManager {
     sessions: Arc<Mutex<HashMap<i64, Session>>>,
     // Serialize lifecycle updates with RPC replies, including early acceptance.
     operations: Arc<tokio::sync::Mutex<()>>,
+    transfer: Arc<tokio::sync::Mutex<()>>,
+    pub(super) previews: Arc<previews::Previews>,
 }
 
 impl SecretChatManager {
@@ -287,12 +343,19 @@ impl SecretChatManager {
             store,
             sessions: Arc::new(Mutex::new(sessions)),
             operations: Arc::default(),
+            transfer: Arc::default(),
+            previews: Arc::default(),
         })
     }
 
     // The operations mutex serializes publishers. Reuse the in-memory history,
     // which may contain more entries than the persistent checkpoint.
-    async fn publish(&self, mut staged: Session, change: History) -> Result<(), String> {
+    async fn publish(
+        &self,
+        mut staged: Session,
+        change: History,
+        sent: Option<recovery::Envelope>,
+    ) -> Result<(), String> {
         self.store
             .commit(store::Record::from(&staged), &change)
             .await?;
@@ -302,6 +365,12 @@ impl SecretChatManager {
             .ok_or("Chat closed")?;
         staged.messages = std::mem::take(&mut live.messages);
         staged.pending_read = live.pending_read;
+        staged.retained = std::mem::take(&mut live.retained);
+        staged.waiting = std::mem::take(&mut live.waiting);
+        staged.waiting.advance(staged.received);
+        if let Some(envelope) = sent {
+            staged.remember(envelope);
+        }
         staged.apply_history(change);
         *live = staged;
         Ok(())
@@ -325,6 +394,20 @@ impl SecretChatManager {
         self.visible_messages(id, false)
     }
 
+    /// Prewarm previews for a visible chat; the UI timer picks up results.
+    pub fn warm_previews(&self, account: &str, chat: i64) {
+        previews::refresh(self, account, chat);
+    }
+
+    /// Cached decoded preview for one attachment.
+    pub fn preview(&self, account: &str, chat: i64, target: i64) -> Option<previews::Decoded> {
+        self.previews.peek(account, chat, target)
+    }
+
+    /// Latest transient service notice for a chat, e.g. the peer took a screenshot.
+    pub fn latest_notice(&self, chat: i64) -> Option<String> {
+        self.sessions().get(&chat)?.notices.back().cloned()
+    }
     async fn keys(&self) -> Result<(DhParams, BigUint, Vec<u8>), String> {
         let response = self
             .client
@@ -482,6 +565,38 @@ impl SecretChatManager {
         Ok(())
     }
 
+    /// Delete a sent or received secret text and request deletion on the peer.
+    /// Returns an error for stale targets, unavailable storage or unconfirmed delivery.
+    pub async fn delete_message(&self, id: i64, target: i64) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        self.maintain(id).await?;
+        self.send(id, Outgoing::Delete(target)).await.map(|_| ())
+    }
+
+    /// Clear both directions without closing the chat. Peer delivery can fail after local removal.
+    pub async fn clear_history(&self, id: i64) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        self.maintain(id).await?;
+        self.send(id, Outgoing::Clear).await.map(|_| ())
+    }
+
+    /// Tell the peer that a screenshot of this chat was taken.
+    pub async fn notify_screenshot(&self, id: i64) -> Result<(), String> {
+        let _guard = self.operations.lock().await;
+        self.maintain(id).await?;
+        self.send(id, Outgoing::Screenshot).await.map(|_| ())
+    }
+
+    /// Evict a deleted message's decrypted preview from memory.
+    pub fn forget_preview(&self, chat: i64, target: i64) {
+        self.previews.remove(&self.store.account(), chat, target);
+    }
+
+    /// Evict every decrypted preview in a cleared or removed chat.
+    pub fn forget_chat_previews(&self, chat: i64) {
+        self.previews.clear_chat(&self.store.account(), chat);
+    }
+
     async fn send(&self, id: i64, outgoing: Outgoing<'_>) -> Result<i64, String> {
         let random_id = i64::from_le_bytes(random()?);
         let (peer, data, next, mut staged) = {
@@ -495,6 +610,25 @@ impl SecretChatManager {
                 wire::encode_key(random_id, s.received, s.sent, &action)?
             } else {
                 match outgoing {
+                    Outgoing::File(doc, _) => {
+                        files::check_timer(s.info.ttl)?;
+                        wire::encode_document(random_id, s.received, s.sent, doc, s.info.ttl)?
+                    }
+                    Outgoing::Delete(target) => {
+                        if !s
+                            .messages
+                            .iter()
+                            .any(|m| m.random_id == target && m.remaining() != Some(0))
+                        {
+                            return Err("Secret message no longer available".into());
+                        }
+                        wire::encode_deletion(random_id, s.received, s.sent, Some(target))?
+                    }
+                    Outgoing::Clear => wire::encode_deletion(random_id, s.received, s.sent, None)?,
+                    Outgoing::Gap(queued) => {
+                        wire::encode_resend(random_id, s.received, s.sent, queued)?
+                    }
+                    Outgoing::Screenshot => wire::encode_screenshot(random_id, s.received, s.sent)?,
                     Outgoing::Service => wire::encode(random_id, s.received, s.sent, None)?,
                     Outgoing::Timer(ttl) => wire::encode_timer(random_id, s.received, s.sent, ttl)?,
                     Outgoing::Text(text) => wire::encode_with_ttl(
@@ -513,16 +647,57 @@ impl SecretChatManager {
                 store::Record::from(s).restore()?,
             )
         };
-        // Persist the ready key and reserve this sequence before any network send.
+        let replacement = if matches!(outgoing, Outgoing::Text(_) | Outgoing::File(..)) {
+            Some(staged.deletion_replacement(random_id, staged.sent)?)
+        } else {
+            None
+        };
+        // Commit local removal with the uncertain-send guard. A failed RPC must
+        // never make a deleted body available to a later resend request.
+        let removal = match outgoing {
+            Outgoing::Delete(target) => History::Delete([target].into()),
+            Outgoing::Clear => History::Clear,
+            _ => History::Unchanged,
+        };
         self.sessions().get_mut(&id).ok_or("Chat closed")?.uncertain = true;
         staged.uncertain = true;
-        if let Err(error) = self.store.save(store::Record::from(&staged)).await {
+        if let Err(error) = self
+            .store
+            .commit(store::Record::from(&staged), &removal)
+            .await
+        {
             if let Some(s) = self.sessions().get_mut(&id) {
                 s.uncertain = false;
             }
             return Err(error);
         }
-        let response = if matches!(outgoing, Outgoing::Text(_)) {
+        let deleting = matches!(outgoing, Outgoing::Delete(_) | Outgoing::Clear);
+        if deleting {
+            self.sessions()
+                .get_mut(&id)
+                .ok_or("Chat closed")?
+                .apply_history(removal);
+        }
+        let mut envelope = recovery::Envelope {
+            file: None,
+            replacement,
+            seq: staged.sent,
+            random_id,
+            service: !matches!(outgoing, Outgoing::Text(_) | Outgoing::File(..)),
+            data: data.clone(),
+        };
+        let response = if let Outgoing::File(_, file) = outgoing {
+            self.client
+                .invoke(&rpc::SendEncryptedFile {
+                    silent: false,
+                    peer,
+                    random_id,
+                    data,
+                    file: file.clone(),
+                })
+                .await
+                .map_err(|_| "Encrypted file delivery uncertain")?
+        } else if matches!(outgoing, Outgoing::Text(_)) {
             self.client
                 .invoke(&rpc::SendEncrypted {
                     silent: false,
@@ -540,7 +715,13 @@ impl SecretChatManager {
                     data,
                 })
                 .await
-                .map_err(|e| e.to_string())?
+                .map_err(|e| {
+                    if deleting {
+                        "Removed locally. Deletion on the other device is unconfirmed.".to_owned()
+                    } else {
+                        e.to_string()
+                    }
+                })?
         };
         staged.sent = next;
         staged.uncertain = false;
@@ -550,6 +731,26 @@ impl SecretChatManager {
             .ok_or("Missing rotation state")?
             .confirmed(&mut staged.exchange)?;
         let change = match outgoing {
+            Outgoing::File(doc, _) => {
+                let base::messages::SentEncryptedMessage::SentEncryptedFile(result) = response
+                else {
+                    return Err("Missing encrypted file confirmation".into());
+                };
+                let mut message = SecretMessage::new(
+                    random_id,
+                    true,
+                    String::new(),
+                    staged.info.ttl,
+                    result.date,
+                );
+                message.file = Some(Arc::new(doc.clone()));
+                message.bind_file(files::reference(&result.file));
+                envelope.file = message.file.as_ref().and_then(|d| d.remote.clone());
+                if envelope.file.is_none() {
+                    return Err("Invalid encrypted file confirmation".into());
+                }
+                History::Append(message)
+            }
             Outgoing::Text(text) => {
                 let date = match response {
                     base::messages::SentEncryptedMessage::SentEncryptedMessage(m) => m.date,
@@ -567,13 +768,21 @@ impl SecretChatManager {
                 staged.info.ttl = ttl;
                 History::Timer(ttl)
             }
-            Outgoing::Service => History::Unchanged,
+            Outgoing::Delete(_)
+            | Outgoing::Clear
+            | Outgoing::Gap(_)
+            | Outgoing::Screenshot
+            | Outgoing::Service => History::Unchanged,
         };
-        self.publish(staged, change).await?;
+        self.publish(staged, change, Some(envelope)).await?;
         Ok(random_id)
     }
     pub async fn discard_chat(&self, id: i64) -> Result<(), String> {
         let _guard = self.operations.lock().await;
+        self.discard_locked(id).await
+    }
+
+    async fn discard_locked(&self, id: i64) -> Result<(), String> {
         if !self.sessions().contains_key(&id) {
             return Err("Unknown secret chat".into());
         }
@@ -643,23 +852,16 @@ impl SecretChatManager {
                 }
             }
             base::Update::UpdateNewEncryptedMessage(u) => {
-                let (id, data, date) = match &u.message {
-                    base::EncryptedMessage::EncryptedMessage(m) => (m.chat_id, &m.bytes, m.date),
+                let (id, data, date, file) = match &u.message {
+                    base::EncryptedMessage::EncryptedMessage(m) => {
+                        (m.chat_id, &m.bytes, m.date, files::reference(&m.file))
+                    }
                     base::EncryptedMessage::EncryptedMessageService(m) => {
-                        (m.chat_id, &m.bytes, m.date)
+                        (m.chat_id, &m.bytes, m.date, None)
                     }
                 };
-                let id = i64::from(id);
-                let Some(staged) = self.sessions().get(&id).map(store::Record::from) else {
-                    return Ok(());
-                };
-                let mut incoming = staged.restore()?;
-                let mut change = incoming.receive(data)?;
-                if let History::Append(m) = &mut change {
-                    m.date = date;
-                }
-                self.publish(incoming, change).await?;
-                self.try_maintain(id).await;
+                self.receive_ordered(i64::from(id), data, date, file)
+                    .await?;
             }
             _ => {}
         }

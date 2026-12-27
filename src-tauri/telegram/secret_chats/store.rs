@@ -102,6 +102,18 @@ mod tests {
                 .unwrap();
         }
         for outgoing in [true, false] {
+            for ttl in [0, 30] {
+                let mut attachment = super::super::SecretMessage::new(
+                    500, outgoing, String::new(), ttl, 123,
+                );
+                attachment.file = Some(std::sync::Arc::new(
+                    super::super::files::Document::new("private.txt", 20).unwrap(),
+                ));
+                first
+                    .commit(Record::from(&session), &History::Append(attachment))
+                    .await
+                    .unwrap();
+            }
             let m = super::super::SecretMessage::new(500, outgoing, "temporary".into(), 30, 123);
             first
                 .commit(Record::from(&session), &History::Append(m))
@@ -244,6 +256,12 @@ pub(super) struct Store {
     pool: SqlitePool,
     account: String,
     epoch: i64,
+}
+
+impl Store {
+    pub(super) fn account(&self) -> &str {
+        &self.account
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -456,8 +474,8 @@ impl Store {
             return Err(INVALID.into());
         }
         match change {
-            History::Unchanged | History::Timer(_) | History::Resend(_) => (),
-            History::Append(m) if m.ttl != 0 => (),
+            History::Unchanged | History::Timer(_) | History::Resend(_) | History::Screenshot => (),
+            History::Append(m) if m.ttl != 0 || m.file.is_some() || m.unavailable => (),
             History::Append(m) => {
                 if r.uncertain && m.outgoing {
                     return Err(INVALID.into());

@@ -16,8 +16,8 @@ use super::media_thumb::{
 use super::platform::{app_dirs, register_script_fallbacks, windows_idle_seconds};
 use super::playback::{
     ffmpeg_missing, first_frame_png, fmt_time, probe_duration, probe_media, remove_quiet,
-    stop_playback, transcode_to_wav,
-    AudioSession, PlaybackState, SharedEngine, SharedPlayback, SharedRecorder, VideoSession,
+    stop_playback, transcode_to_wav, AudioSession, PlaybackState, SharedEngine, SharedPlayback,
+    SharedRecorder, VideoSession,
 };
 use super::tray::{tray_set_tooltip, tray_start, CLOSE_TO_TRAY};
 use animato::{Easing, Tween, Update};
@@ -1656,7 +1656,10 @@ pub(crate) fn privacy_mode(rules: &[rustgram::telegram::privacy::PrivacyRuleDto]
     }
 }
 
-pub(crate) async fn fetch_privacy_rows(state: &Arc<TelegramState>, account: &str) -> Option<Vec<PrivacyRow>> {
+pub(crate) async fn fetch_privacy_rows(
+    state: &Arc<TelegramState>,
+    account: &str,
+) -> Option<Vec<PrivacyRow>> {
     let settings = rustgram::telegram::privacy::get_all_account_privacy_settings(
         native_host::State::new(state),
         account.to_owned(),
@@ -1675,7 +1678,9 @@ pub(crate) async fn fetch_privacy_rows(state: &Arc<TelegramState>, account: &str
     )
 }
 
-pub(crate) fn retention_name(policy: rustgram::local_data::retention::RetentionPolicy) -> &'static str {
+pub(crate) fn retention_name(
+    policy: rustgram::local_data::retention::RetentionPolicy,
+) -> &'static str {
     use rustgram::local_data::retention::RetentionPolicy;
     match policy {
         RetentionPolicy::KeepAll => "keep_all",
@@ -1731,9 +1736,7 @@ pub(crate) fn apply_call_snapshot(
         })
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| fallback_title.to_owned());
-    if ui.get_call_title().is_empty()
-        || snapshot.user_id.is_some()
-        || snapshot.chat_title.is_some()
+    if ui.get_call_title().is_empty() || snapshot.user_id.is_some() || snapshot.chat_title.is_some()
     {
         ui.set_call_title(title.into());
     }
@@ -2585,7 +2588,7 @@ pub(crate) fn stop_story_video(session: &mut VideoSession) {
     let _ = std::fs::remove_file(&session.source_path);
 }
 
-fn spawn_video_decoder(
+pub(crate) fn spawn_video_decoder(
     path: &std::path::Path,
     start: f64,
     width: u32,
@@ -2627,7 +2630,7 @@ fn spawn_video_decoder(
     Ok((child, rx))
 }
 
-fn fit_dims(width: u32, height: u32, original: bool) -> (u32, u32) {
+pub(crate) fn fit_dims(width: u32, height: u32, original: bool) -> (u32, u32) {
     if width == 0 || height == 0 {
         return (640, 360);
     }
@@ -2929,7 +2932,9 @@ async fn start_video_playback(job: VideoJob) -> Result<(String, f64), String> {
     Ok((title, probe.duration.max(0.0)))
 }
 
-pub(crate) fn playback_handles(active: &SharedActiveChat) -> Option<(SharedPlayback, SharedEngine)> {
+pub(crate) fn playback_handles(
+    active: &SharedActiveChat,
+) -> Option<(SharedPlayback, SharedEngine)> {
     active.lock().ok().map(|active_ref| {
         (
             active_ref.playback.clone(),
@@ -2938,7 +2943,10 @@ pub(crate) fn playback_handles(active: &SharedActiveChat) -> Option<(SharedPlayb
     })
 }
 
-pub(crate) fn toggle_audio_session(playback: &SharedPlayback, engine: &SharedEngine) -> Option<bool> {
+pub(crate) fn toggle_audio_session(
+    playback: &SharedPlayback,
+    engine: &SharedEngine,
+) -> Option<bool> {
     enum Act {
         Pause,
         Resume,
@@ -3187,7 +3195,9 @@ pub(crate) fn spawn_load_contacts_and_blocked(
     });
 }
 
-pub(crate) fn session_rows(info: &rustgram::telegram::security::ActiveSessionsInfo) -> Vec<SessionRow> {
+pub(crate) fn session_rows(
+    info: &rustgram::telegram::security::ActiveSessionsInfo,
+) -> Vec<SessionRow> {
     info.sessions
         .iter()
         .map(|session| SessionRow {
@@ -3610,7 +3620,9 @@ pub(crate) fn fmt_bytes(bytes: i64) -> String {
     }
 }
 
-pub(crate) fn download_rows(items: &[rustgram::telegram::downloads::DownloadItem]) -> Vec<DownloadRow> {
+pub(crate) fn download_rows(
+    items: &[rustgram::telegram::downloads::DownloadItem],
+) -> Vec<DownloadRow> {
     use rustgram::telegram::downloads::DownloadState;
     items
         .iter()
@@ -3656,7 +3668,8 @@ pub(crate) fn download_rows(items: &[rustgram::telegram::downloads::DownloadItem
         .collect()
 }
 
-pub(crate) type SharedCatalog = Arc<Mutex<Vec<rustgram::telegram::media_library::MediaCatalogItem>>>;
+pub(crate) type SharedCatalog =
+    Arc<Mutex<Vec<rustgram::telegram::media_library::MediaCatalogItem>>>;
 
 pub(crate) struct CatalogJob {
     pub(crate) state: Arc<TelegramState>,
@@ -4007,7 +4020,9 @@ pub(crate) fn spawn_group_reload(
     });
 }
 
-pub(crate) async fn load_chats(state: &Arc<TelegramState>) -> Result<(String, Vec<ChatRow>), String> {
+pub(crate) async fn load_chats(
+    state: &Arc<TelegramState>,
+) -> Result<(String, Vec<ChatRow>), String> {
     let accounts = state.list_accounts().await?;
     let account = accounts
         .iter()
@@ -5765,11 +5780,17 @@ pub(crate) fn main() -> Result<(), slint::PlatformError> {
     };
     handlers::calls::register(&ui, &ctx);
     handlers::session::register(&ui, &ctx, &playback_dir);
-    handlers::secrets::register(&ui, &ctx);
+    handlers::secrets::register(&ui, &ctx, recorder.clone(), &playback_dir);
     handlers::transport::register(&ui, &ctx, &playback_dir);
     handlers::organize::register(&ui, &ctx, chat_list.clone());
     handlers::profile::register(&ui, &ctx, &appearance, chat_list.clone());
-    handlers::settings::register(&ui, &ctx, app_lock.clone(), chat_list.clone(), platform_state.clone());
+    handlers::settings::register(
+        &ui,
+        &ctx,
+        app_lock.clone(),
+        chat_list.clone(),
+        platform_state.clone(),
+    );
     handlers::editor::register(&ui, &ctx, editor_shared.clone(), playback_dir.clone());
     handlers::export::register(&ui, &ctx, platform_state.clone());
     handlers::outbox::register(&ui, &ctx);

@@ -992,7 +992,7 @@ component SecretFocus inherits FocusScope {
     init => { self.focus(); }
 }
 export struct SecretRow { id: int, title: string, incoming: bool, ready: bool }
-export struct SecretLine { body: string, outgoing: bool, timed: bool, remaining: int }
+export struct SecretLine { message-id: string, body: string, outgoing: bool, timed: bool, remaining: int, filename: string, file-size: int, unavailable: bool, image: image }
 
 export component AppWindow inherits Window {
     in-out property <bool> secret-open;
@@ -1009,9 +1009,20 @@ export component AppWindow inherits Window {
     // inbox, start, incoming, waiting, ready
     in-out property <string> secret-page: "inbox";
     private property <bool> confirm-end;
+    in-out property <string> secret-removal;
+    in-out property <string> secret-file-id;
+    in-out property <int> secret-progress: -1;
+    in-out property <bool> secret-recording: false;
+    in-out property <bool> secret-round: false;
+    in-out property <string> secret-record-time-text: "0:00";
+    in-out property <string> secret-key-id: "";
+    in-out property <string> secret-notice: "";
+    out property <string> secret-file-question: @tr("Send this encrypted file?");
+    changed secret-removal => { if (root.secret-removal != "") { root.confirm-end = false; } }
     changed secret-open => { root.confirm-end = false; }
     callback secret-action(string, int);
     callback secret-refresh();
+    callback secret-record-tick();
     changed app-locked => { if (root.app-locked) { root.secret-action("close", 0); } }
     changed signed-in => { if (!root.signed-in) { root.secret-action("close", 0); } }
     Timer {
@@ -1472,6 +1483,12 @@ export component AppWindow inherits Window {
         interval: 250ms;
         running: root.recording;
         triggered => { root.record-tick(); }
+    }
+
+    secret-record-clock := Timer {
+        interval: 250ms;
+        running: root.secret-recording;
+        triggered => { root.secret-record-tick(); }
     }
 
     story-video-clock := Timer {
@@ -8418,6 +8435,16 @@ export component AppWindow inherits Window {
                     }
                     QuietButton { width: 72px; label: @tr("Close"); clicked => { root.secret-action("close", 0); } }
                 }
+                if root.secret-key-id != "" : Text {
+                    transform-scale-x: Theme.mirror * 100%;
+                    text: @tr("Key visual ID: {}", root.secret-key-id);
+                    color: Theme.muted; font-size: root.fs(12px); wrap: word-wrap;
+                }
+                if root.secret-notice != "" : Text {
+                    transform-scale-x: Theme.mirror * 100%;
+                    text: root.secret-notice;
+                    color: Theme.danger; font-size: root.fs(12px); wrap: word-wrap;
+                }
                 Text {
                     transform-scale-x: Theme.mirror * 100%;
                     text: @tr("Experimental · RustGram saves keys and the last 128 text messages per chat in encrypted storage on this device. Drafts stay in memory. Signing out clears saved chats. Use only for testing.");
@@ -8464,10 +8491,55 @@ export component AppWindow inherits Window {
                                 border-radius: 12px;
                                 VerticalLayout {
                                     padding: 12px;
-                                    Text { transform-scale-x: Theme.mirror * 100%; text: line.body; wrap: word-wrap; color: Theme.ink; font-size: root.fs(14px); }
+                                    if line.image.width > 0 : Image {
+                                        source: line.image;
+                                        width: min(line.image.width * 1px, 280px);
+                                        height: min(line.image.height * 1px, 280px);
+                                        image-fit: contain;
+                                    }
+                                    if line.image.width > 0 && line.filename != "" : Text {
+                                        transform-scale-x: Theme.mirror * 100%; color: Theme.muted; font-size: root.fs(12px);
+                                        text: @tr("{} · {} bytes", line.filename, line.file-size);
+                                    }
+                                    if line.image.width == 0 : Text { transform-scale-x: Theme.mirror * 100%; text: line.unavailable ? @tr("Attachment unavailable") : line.filename != "" ? @tr("{} · {} bytes", line.filename, line.file-size) : line.body; wrap: word-wrap; color: Theme.ink; font-size: root.fs(14px); }
+                                    if line.image.width == 0 && line.filename != "" && line.body != "" : Text {
+                                        transform-scale-x: Theme.mirror * 100%; color: Theme.muted; font-size: root.fs(12px);
+                                        text: line.body;
+                                    }
+                                    if line.image.width == 0 && line.filename != "" && root.secret-removal != line.message-id : Rectangle {
+                                        height: 150px; border-radius: 10px; background: Theme.canvas;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 6px;
+                                            if line.body == @tr("Round video") : Text {
+                                                transform-scale-x: Theme.mirror * 100%; text: "▶"; color: Theme.accent; font-size: root.fs(28px); horizontal-alignment: center;
+                                            }
+                                        }
+                                        play-touch := TouchArea { mouse-cursor: pointer; enabled: !root.secret-busy; clicked => { root.secret-file-id = line.message-id; root.secret-action("play", 0); } }
+                                    }
                                     if line.timed : Text {
                                         transform-scale-x: Theme.mirror * 100%; color: Theme.muted; font-size: root.fs(12px);
                                         text: line.remaining < 0 ? @tr("Timer starts when read") : @tr("Expires in {} s", line.remaining);
+                                    }
+                                    if root.secret-page == "ready" : HorizontalLayout {
+                                        alignment: end; height: 30px;
+                                        if line.filename != "" && root.secret-removal != line.message-id : QuietButton {
+                                            width: 110px; height: 30px; label: @tr("Save As"); tint: Theme.accent; enabled: !root.secret-busy;
+                                            clicked => { root.secret-file-id = line.message-id; root.secret-action("save-file", 0); }
+                                        }
+                                        if root.secret-removal == line.message-id : QuietButton {
+                                            width: 80px; height: 30px; label: @tr("Cancel");
+                                            clicked => { root.secret-removal = ""; }
+                                        }
+                                        QuietButton {
+                                            width: root.secret-removal == line.message-id ? 150px : 80px; height: 30px;
+                                            label: root.secret-removal == line.message-id ? @tr("Delete for both") : @tr("Delete");
+                                            tint: root.secret-removal == line.message-id ? Theme.danger : Theme.muted;
+                                            enabled: !root.secret-busy;
+                                            clicked => {
+                                                if (root.secret-removal == line.message-id) { root.secret-action("delete", 0); }
+                                                else { root.secret-removal = line.message-id; }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -8475,6 +8547,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                if root.secret-progress >= 0 : Text { transform-scale-x: Theme.mirror * 100%; color: Theme.accent; text: @tr("File transfer: {}%", root.secret-progress); }
                 if root.secret-error != "" : Text { transform-scale-x: Theme.mirror * 100%; text: root.secret-error; color: Theme.danger; wrap: word-wrap; }
                 if root.secret-page == "read-only" : Text {
                     transform-scale-x: Theme.mirror * 100%; color: Theme.danger; wrap: word-wrap;
@@ -8493,24 +8566,49 @@ export component AppWindow inherits Window {
                 }
                 if root.secret-page == "ready" : Text {
                     transform-scale-x: Theme.mirror * 100%; color: Theme.muted; wrap: word-wrap; font-size: root.fs(12px);
-                    text: @tr("Timed texts disappear after reading. Restarting clears them, even if unread.");
+                    text: root.secret-ttl == 0 ? @tr("Files up to 2 GiB. Voice notes and round videos record with the microphone and camera. Saved copies survive deletion.") : @tr("Timed messages disappear after reading. Restarting clears them, even if unread. Files still require Save As to keep a copy.");
                 }
                 if root.secret-page == "ready" : HorizontalLayout {
                     spacing: 10px; height: 46px;
-                    TextField {
+                    if root.secret-recording : Text {
+                        transform-scale-x: Theme.mirror * 100%; color: Theme.danger; vertical-alignment: center;
+                        text: (root.secret-round ? @tr("● Round video ") : @tr("● Recording ")) + root.secret-record-time-text;
+                    }
+                    if !root.secret-recording : QuietButton { width: 70px; label: @tr("Attach"); enabled: !root.secret-busy; clicked => { root.secret-action("attach",0); } }
+                    if !root.secret-recording : TextField {
                         text <=> root.secret-draft; placeholder: @tr("Secret message"); enabled: !root.secret-busy;
                         changed has-focus => { root.secret-input-focused = self.has-focus; }
                         accepted(value) => { if (value != "") { root.secret-action("send", 0); } }
                     }
-                    PrimaryButton { width: 86px; label: @tr("Send"); enabled: !root.secret-busy && root.secret-draft != ""; clicked => { root.secret-action("send", 0); } }
+                    if !root.secret-recording : QuietButton {
+                        width: 40px; label: "🎤"; enabled: !root.secret-busy;
+                        clicked => { root.secret-action("voice",0); }
+                    }
+                    if !root.secret-recording : QuietButton {
+                        width: 40px; label: "📹"; enabled: !root.secret-busy;
+                        clicked => { root.secret-action("round",0); }
+                    }
+                    if root.secret-recording : PrimaryButton { label: @tr("Stop & send"); enabled: true; clicked => { root.secret-action(root.secret-round ? "round" : "voice",0); } }
+                    if !root.secret-recording : PrimaryButton { width: 86px; label: @tr("Send"); enabled: !root.secret-busy && root.secret-draft != ""; clicked => { root.secret-action("send", 0); } }
                 }
                 if root.secret-page != "inbox" : HorizontalLayout {
                     spacing: 8px; cross-axis-alignment: center;
                     QuietButton { label: @tr("All chats"); enabled: !root.secret-busy; clicked => { root.confirm-end = false; root.secret-action("inbox", 0); } }
-                    if root.secret-page != "start" : QuietButton {
+                    if root.secret-page == "ready" : QuietButton {
+                        label: root.secret-removal == "clear" ? @tr("Clear for both") : @tr("Clear history");
+                        tint: Theme.danger; enabled: !root.secret-busy;
+                        clicked => {
+                            if (root.secret-removal == "clear") { root.secret-action("clear", 0); }
+                            else { root.secret-removal = "clear"; }
+                        }
+                    }
+                    if root.secret-removal == "clear" : QuietButton {
+                        label: @tr("Cancel"); clicked => { root.secret-removal = ""; }
+                    }
+                    if root.secret-page != "start" && root.secret-removal != "clear" : QuietButton {
                         label: root.secret-page == "incoming" ? @tr("Decline") : root.confirm-end ? @tr("Confirm end") : @tr("End chat");
                         tint: Theme.danger; enabled: !root.secret-busy;
-                        clicked => { if (root.confirm-end || root.secret-page == "incoming") { root.secret-action("discard", 0); root.confirm-end = false; } else { root.confirm-end = true; } }
+                        clicked => { root.secret-removal = ""; if (root.confirm-end || root.secret-page == "incoming") { root.secret-action("discard", 0); root.confirm-end = false; } else { root.confirm-end = true; } }
                     }
                     if root.secret-page == "start" || root.secret-page == "incoming" : PrimaryButton {
                         label: root.secret-page == "start" ? @tr("Start secret chat") : @tr("Accept"); enabled: !root.secret-busy;

@@ -14,6 +14,8 @@ impl SecretMessage {
         date: i32,
     ) -> Self {
         Self {
+            file: None,
+            unavailable: false,
             random_id,
             outgoing,
             text,
@@ -31,9 +33,20 @@ impl SecretMessage {
 }
 
 impl Session {
-    pub(super) fn expire(&mut self, now: Instant) {
-        self.messages
-            .retain(|m| m.deadline.is_none_or(|end| end > now));
+    pub(super) fn expire(&mut self, now: Instant) -> Vec<i64> {
+        let mut expired = Vec::new();
+        self.messages.retain(|m| {
+            let keep = m.deadline.is_none_or(|end| end > now);
+            if !keep {
+                expired.push(m.random_id);
+                if m.outgoing {
+                    self.retained
+                        .retain(|e| e.service || e.random_id != m.random_id);
+                }
+            }
+            keep
+        });
+        expired
     }
 
     fn view(&mut self, focused: bool, now: Instant) -> Vec<SecretMessage> {
@@ -71,16 +84,37 @@ impl Session {
 impl SecretChatManager {
     /// Only the visible, unlocked foreground chat may start incoming timers.
     pub fn visible_messages(&self, id: i64, focused: bool) -> Vec<SecretMessage> {
-        self.sessions()
-            .get_mut(&id)
-            .map(|s| s.view(focused, Instant::now()))
-            .unwrap_or_default()
+        let now = Instant::now();
+        let (visible, expired) = {
+            let mut sessions = self.sessions();
+            let Some(session) = sessions.get_mut(&id) else {
+                return Vec::new();
+            };
+            let expired = session.expire(now);
+            let visible = session.view(focused, now);
+            (visible, expired)
+        };
+        let account = self.store.account();
+        for target in expired {
+            self.previews.remove(account, id, target);
+        }
+        visible
     }
 
     pub(in crate::telegram) fn expire_messages(&self) {
         let now = Instant::now();
-        for s in self.sessions().values_mut() {
-            s.expire(now);
+        let mut expired = Vec::new();
+        {
+            let mut sessions = self.sessions();
+            for (&chat, session) in sessions.iter_mut() {
+                for target in session.expire(now) {
+                    expired.push((chat, target));
+                }
+            }
+        }
+        let account = self.store.account();
+        for (chat, target) in expired {
+            self.previews.remove(account, chat, target);
         }
     }
 

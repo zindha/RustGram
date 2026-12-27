@@ -1,5 +1,80 @@
 //! Telegram secret-chat TL objects are separate from the public API schema.
+use super::secret_chats::files::{safe_name, Document, MAX_SIZE};
 use super::secret_chats::{History, SecretMessage};
+const DOCUMENT: u32 = 0x7afe8ae2;
+const FILENAME: u32 = 0x15590068;
+
+pub(super) fn encode_document(
+    id: i64,
+    ack: i32,
+    seq: i32,
+    doc: &Document,
+    ttl: i32,
+) -> Result<Vec<u8>, String> {
+    if !(0..=MAX_TTL).contains(&ttl) {
+        return Err("Invalid secret message timer".into());
+    }
+    let mut out = header(ack, seq)?;
+    out.extend(TEXT.to_le_bytes());
+    out.extend(512i32.to_le_bytes());
+    out.extend(id.to_le_bytes());
+    out.extend(ttl.to_le_bytes());
+    put_bytes(&mut out, b"");
+    out.extend(DOCUMENT.to_le_bytes());
+    put_bytes(&mut out, b"");
+    out.extend([0; 8]);
+    put_bytes(&mut out, b"application/octet-stream");
+    out.extend((doc.size as i32).to_le_bytes());
+    put_bytes(&mut out, &doc.key[..]);
+    put_bytes(&mut out, &doc.iv[..]);
+    for n in [VECTOR, 1, FILENAME] {
+        out.extend(n.to_le_bytes());
+    }
+    put_bytes(&mut out, doc.name.as_bytes());
+    put_bytes(&mut out, b"");
+    Ok(out)
+}
+
+fn document(input: &mut &[u8]) -> Result<Option<Document>, String> {
+    let tag = u32::from_le_bytes(take(input)?);
+    if !matches!(tag, DOCUMENT | 0x6abd9782) {
+        return Ok(None);
+    }
+    bytes(input)?;
+    take::<8>(input)?;
+    bytes(input)?;
+    let size = if tag == DOCUMENT {
+        i64::from(int(input)?)
+    } else {
+        i64::from_le_bytes(take(input)?)
+    };
+    let key = zeroize::Zeroizing::new(bytes(input)?);
+    let iv = zeroize::Zeroizing::new(bytes(input)?);
+    if u32::from_le_bytes(take(input)?) != VECTOR {
+        return Err("Invalid document attributes".into());
+    }
+    if int(input)? != 1 || u32::from_le_bytes(take(input)?) != FILENAME {
+        return Ok(None);
+    }
+    let name = bytes(input)?;
+    bytes(input)?;
+    if !(1..=MAX_SIZE as i64).contains(&size) || key.len() != 32 || iv.len() != 32 {
+        return Ok(None);
+    }
+    Ok(Some(Document {
+        name: safe_name(&String::from_utf8_lossy(&name)),
+        size: size as usize,
+        key: key[..]
+            .try_into()
+            .map(zeroize::Zeroizing::new)
+            .map_err(|_| "Invalid key")?,
+        iv: iv[..]
+            .try_into()
+            .map(zeroize::Zeroizing::new)
+            .map_err(|_| "Invalid IV")?,
+        remote: None,
+    }))
+}
 use std::io::Read;
 
 const WRAPPER: u32 = 0x1be31789;
@@ -17,6 +92,7 @@ const ABORT: u32 = 0xdd05ec6b;
 const NOOP: u32 = 0xa82fdd63;
 const SET_TTL: u32 = 0xa1733aec;
 const RESEND: u32 = 0x511110b0;
+const SCREENSHOT: u32 = 0xaf4cca83;
 
 /// Telegram uses inclusive wire sequence numbers, two apart for each sender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +129,26 @@ pub(super) fn encode_resend(
 }
 pub(super) const MAX_TTL: i32 = 365 * 86400;
 
+pub(super) fn encode_deletion(
+    id: i64,
+    ack: i32,
+    seq: i32,
+    target: Option<i64>,
+) -> Result<Vec<u8>, String> {
+    let mut out = header(ack, seq)?;
+    out.extend(SERVICE.to_le_bytes());
+    out.extend(id.to_le_bytes());
+    if let Some(target) = target {
+        out.extend(DELETE_MESSAGES.to_le_bytes());
+        out.extend(VECTOR.to_le_bytes());
+        out.extend(1i32.to_le_bytes());
+        out.extend(target.to_le_bytes());
+    } else {
+        out.extend(FLUSH_HISTORY.to_le_bytes());
+    }
+    Ok(out)
+}
+
 pub(super) fn encode_timer(id: i64, ack: i32, seq: i32, ttl: i32) -> Result<Vec<u8>, String> {
     if !(0..=MAX_TTL).contains(&ttl) {
         return Err("Invalid secret message timer".into());
@@ -62,6 +158,15 @@ pub(super) fn encode_timer(id: i64, ack: i32, seq: i32, ttl: i32) -> Result<Vec<
     out.extend(id.to_le_bytes());
     out.extend(SET_TTL.to_le_bytes());
     out.extend(ttl.to_le_bytes());
+    Ok(out)
+}
+
+/// Tell the peer that a screenshot of the chat was taken.
+pub(super) fn encode_screenshot(id: i64, ack: i32, seq: i32) -> Result<Vec<u8>, String> {
+    let mut out = header(ack, seq)?;
+    out.extend(SERVICE.to_le_bytes());
+    out.extend(id.to_le_bytes());
+    out.extend(SCREENSHOT.to_le_bytes());
     Ok(out)
 }
 
@@ -223,26 +328,30 @@ pub(super) fn encode_with_ttl(
     Ok(out)
 }
 
+fn counters(input: &mut &[u8]) -> Result<(i32, i32), String> {
+    if u32::from_le_bytes(take(input)?) != WRAPPER || bytes(input)?.len() < 15 || int(input)? < 73 {
+        return Err("Unsupported secret layer".into());
+    }
+    Ok((int(input)?, int(input)?))
+}
+
+pub(super) fn sequence(mut input: &[u8]) -> Result<i32, String> {
+    Ok(counters(&mut input)?.1)
+}
+
 pub(super) fn decode(
     mut input: &[u8],
     received: i32,
     sent: i32,
     last_ack: i32,
 ) -> Result<(i32, History, Option<KeyAction>), String> {
-    if u32::from_le_bytes(take(&mut input)?) != WRAPPER
-        || bytes(&mut input)?.len() < 15
-        || int(&mut input)? < 73
-    {
-        return Err("Unsupported secret layer".into());
-    }
-    let ack = int(&mut input)?;
-    if ack < last_ack || ack > sent || ack % 2 != sent % 2 || int(&mut input)? != received {
+    let (ack, seq) = counters(&mut input)?;
+    if ack < last_ack || ack > sent || ack % 2 != sent % 2 || seq != received {
         return Err("Unexpected secret sequence".into());
     }
     let kind = u32::from_le_bytes(take(&mut input)?);
-    if kind == TEXT
-        && int(&mut input)? & !((1 << 5) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 17)) != 0
-    {
+    let flags = if kind == TEXT { int(&mut input)? } else { 0 };
+    if flags & !((1 << 3) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 17)) != 0 {
         return Err("Unsupported secret message flags".into());
     }
     let id = i64::from_le_bytes(take(&mut input)?);
@@ -253,13 +362,20 @@ pub(super) fn decode(
             if !(0..=MAX_TTL).contains(&ttl) {
                 return Err("Invalid secret message timer".into());
             }
-            History::Append(SecretMessage::new(
-                id,
-                false,
-                String::from_utf8(value).map_err(|_| "Invalid secret text")?,
-                ttl,
-                0,
-            ))
+            if flags & 512 != 0 {
+                let mut message = SecretMessage::new(id, false, String::new(), ttl, 0);
+                message.file = document(&mut input)?.map(std::sync::Arc::new);
+                message.unavailable = message.file.is_none();
+                History::Append(message)
+            } else {
+                History::Append(SecretMessage::new(
+                    id,
+                    false,
+                    String::from_utf8(value).map_err(|_| "Invalid secret text")?,
+                    ttl,
+                    0,
+                ))
+            }
         }
         SERVICE => match u32::from_le_bytes(take(&mut input)?) {
             RESEND => {
@@ -276,6 +392,12 @@ pub(super) fn decode(
                     return Err("Invalid secret message timer".into());
                 }
                 History::Timer(ttl)
+            }
+            SCREENSHOT => {
+                if !input.is_empty() {
+                    return Err("Unexpected screenshot data".into());
+                }
+                History::Screenshot
             }
             tag @ (REQUEST | ACCEPT | COMMIT | ABORT | NOOP) => {
                 return Ok((ack, History::Unchanged, Some(key_action(tag, input)?)))
@@ -307,11 +429,41 @@ pub(super) fn decode(
 mod tests {
     use super::*;
     #[test]
+    fn truncated_document_is_rejected() {
+        let mut data = encode(42, 0, 1, Some("caption")).unwrap();
+        data[36..40].copy_from_slice(&512i32.to_le_bytes());
+        data.extend(0x7afe8ae2u32.to_le_bytes());
+        assert!(decode(&data, 1, 0, 0).is_err());
+    }
+    #[test]
+    fn deletion_preserves_signed_ids_and_flush_is_distinct() {
+        for target in [i64::MIN, 0, i64::MAX] {
+            let data = encode_deletion(42, 0, 1, Some(target)).unwrap();
+            assert!(
+                matches!(decode(&data,1,0,0).unwrap().1, History::Delete(ids) if ids==[target].into())
+            );
+        }
+        let data = encode_deletion(42, 0, 1, None).unwrap();
+        assert!(matches!(decode(&data, 1, 0, 0).unwrap().1, History::Clear));
+    }
+    #[test]
     fn truncated_resend_is_rejected() {
         let mut data = encode(42, 0, 1, None).unwrap();
         let n = data.len();
         data[n - 8..n - 4].copy_from_slice(&0x511110b0u32.to_le_bytes());
         assert!(decode(&data, 1, 4, 0).is_err());
+    }
+
+    #[test]
+    fn screenshot_roundtrips_and_rejects_extra_data() {
+        let data = encode_screenshot(42, 0, 1).unwrap();
+        assert!(matches!(
+            decode(&data, 1, 0, 0).unwrap().1,
+            History::Screenshot
+        ));
+        let mut extra = data.clone();
+        extra.extend([0; 4]);
+        assert!(decode(&extra, 1, 0, 0).is_err());
     }
 
     #[test]

@@ -1338,6 +1338,9 @@ msgstr "مكالمة صوتية"
 msgid "Voice message"
 msgstr "رسالة صوتية"
 
+msgid "Round video"
+msgstr "فيديو دائري"
+
 msgid "Vote"
 msgstr "تصويت"
 
@@ -1404,6 +1407,18 @@ msgstr "←"
 msgid "● Recording "
 msgstr "● تسجيل "
 
+msgid "Hold the microphone for at least one second."
+msgstr "استمر بالضغط على الميكروفون لمدة ثانية واحدة على الأقل."
+
+msgid "The microphone stopped unexpectedly."
+msgstr "توقف الميكروفون بشكل غير متوقع."
+
+msgid "Could not create the recording folder: {error}"
+msgstr "تعذّر إنشاء مجلد التسجيل: {error}"
+
+msgid "Could not encode the voice message."
+msgstr "تعذّر ترميز الرسالة الصوتية."
+
 msgid "📍 Location"
 msgstr "📍 الموقع"
 
@@ -1421,6 +1436,42 @@ msgstr "المحادثات السرية"
 
 msgid "Start secret chat"
 msgstr "بدء محادثة سرية"
+
+msgid "Send this encrypted file?"
+msgstr "هل تريد إرسال هذا الملف المشفّر؟"
+
+msgid "Attachment unavailable"
+msgstr "المرفق غير متاح"
+
+msgid "{} · {} bytes"
+msgstr "{} · {} بايت"
+
+msgid "Save As"
+msgstr "حفظ باسم"
+
+msgid "File transfer: {}%"
+msgstr "نقل الملف: {}%"
+
+msgid "Files up to 2 GiB. Voice notes and round videos record with the microphone and camera. Saved copies survive deletion."
+msgstr "ملفات حتى 2 جيبيبايت. تُسجَّل الرسائل الصوتية والفيديو الدائري بالميكروفون والكاميرا. تبقى النسخ المحفوظة بعد الحذف."
+
+msgid "● Round video "
+msgstr "● فيديو دائري "
+
+msgid "Key visual ID: {}"
+msgstr "المعرّف المرئي للمفتاح: {}"
+
+msgid "Took a screenshot"
+msgstr "التقط لقطة شاشة"
+
+msgid "Delete for both"
+msgstr "حذف لدى الطرفين"
+
+msgid "Clear history"
+msgstr "مسح السجل"
+
+msgid "Clear for both"
+msgstr "مسح لدى الطرفين"
 
 msgid "Timer starts when read"
 msgstr "يبدأ المؤقت عند القراءة"
@@ -1455,6 +1506,8 @@ msgstr "يوم واحد"
 msgid "1 week"
 msgstr "أسبوع واحد"
 
+msgid "Timed messages disappear after reading. Restarting clears them, even if unread. Files still require Save As to keep a copy."
+msgstr "تختفي الرسائل المؤقتة بعد قراءتها. تُحذف عند إعادة التشغيل حتى إذا لم تُقرأ. لا يزال حفظ الملفات يتطلب «حفظ باسم»."
 msgid "Timed texts disappear after reading. Restarting clears them, even if unread."
 msgstr "تختفي الرسائل المؤقتة بعد قراءتها. تُحذف عند إعادة التشغيل حتى إذا لم تُقرأ."
 

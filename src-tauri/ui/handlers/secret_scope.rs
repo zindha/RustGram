@@ -43,6 +43,18 @@ mod tests {
     }
 
     #[test]
+    fn deletion_confirmation_tracks_identity_across_refresh() {
+        let panel = include_str!("../app.slint")
+            .split_once("secret-panel :=")
+            .unwrap()
+            .1;
+        assert!(panel.contains("root.secret-removal = line.message-id"));
+        assert!(panel.contains("root.secret-removal == line.message-id"));
+        assert!(panel.contains("root.secret-action(\"delete\", 0)"));
+        assert!(panel.contains("root.secret-action(\"clear\", 0)"));
+    }
+
+    #[test]
     fn private_panel_has_no_cloud_composer_bindings() {
         let source = include_str!("../app.slint");
         let panel = source
